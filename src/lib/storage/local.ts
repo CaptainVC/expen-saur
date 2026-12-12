@@ -12,6 +12,8 @@ export class LocalBackend implements StorageBackend {
   }
 
   static async probe(): Promise<string | null> {
+    // The data API only exists on the dev server; skip the request on the hosted site.
+    if (!import.meta.env.DEV) return null
     try {
       const res = await fetch(`${base()}ping`, { cache: "no-store" })
       if (!res.ok || !res.headers.get("content-type")?.includes("json")) return null
