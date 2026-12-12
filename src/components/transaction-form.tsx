@@ -1,6 +1,6 @@
 import * as React from "react"
 import { cn } from "cn"
-import { StoreIcon } from "lucide-react"
+import { CheckIcon, ChevronDownIcon, StoreIcon, XIcon } from "lucide-react"
 
 import { ConfirmButton, FormField, NativeSelect, Sheet, TextInput } from "@/components/common"
 import { Button } from "@/components/ui/button"
@@ -9,8 +9,8 @@ import { isYmd, todayYmd } from "@/lib/dates"
 import { newId, slugId } from "@/lib/ids"
 import { findMerchant, suggestMerchants } from "@/lib/merchants"
 import { deleteTransaction, saveTransaction, updateMerchants } from "@/lib/storage/actions"
-import { activeItems, categoriesForType, subcategoriesFor } from "@/lib/taxonomy"
-import type { AppConfig, Merchant, Transaction } from "@/lib/types"
+import { activeItems, categoriesForType, reimbursementSubcategoriesFor, subcategoriesFor } from "@/lib/taxonomy"
+import { REIMBURSEMENT_KINDS, type AppConfig, type Merchant, type ReimbursementKind, type Transaction } from "@/lib/types"
 
 type Draft = {
   amount: string
@@ -20,6 +20,9 @@ type Draft = {
   typeId: string
   categoryId: string
   subcategoryId: string
+  reimbursementKind: "" | ReimbursementKind
+  reimbursementSubcategoryId: string
+  refund: boolean
   sourceId: string
   toSourceId: string
   description: string
@@ -41,6 +44,9 @@ function draftFrom(t: Partial<Transaction> | undefined, config: AppConfig, merch
     typeId,
     categoryId: t?.categoryId ?? "",
     subcategoryId: t?.subcategoryId ?? "",
+    reimbursementKind: t?.reimbursementKind ?? "",
+    reimbursementSubcategoryId: t?.reimbursementSubcategoryId ?? "",
+    refund: t?.refund ?? false,
     sourceId: t?.sourceId ?? activeItems(config.sources).find((s) => s.kind !== "app_wallet")?.id ?? "",
     toSourceId: t?.toSourceId ?? "",
     description: t?.description ?? "",
@@ -90,21 +96,44 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
   const [d, setD] = React.useState(() => draftFrom(initial, config, merchants))
   const [showMore, setShowMore] = React.useState(() => !!(initial?.notes || initial?.tags?.length || initial?.locationId || initial?.personId))
   const [suggestOpen, setSuggestOpen] = React.useState(false)
+  const [browseAll, setBrowseAll] = React.useState(false)
+  const [activeIdx, setActiveIdx] = React.useState(0)
   const [error, setError] = React.useState<string | null>(null)
   const amountRef = React.useRef<HTMLInputElement>(null)
+  const merchantInputRef = React.useRef<HTMLInputElement>(null)
+  const merchantListRef = React.useRef<HTMLUListElement>(null)
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }))
   const type = lookup.types.get(d.typeId)
   const category = lookup.categories.get(d.categoryId)
   const isTransfer = type?.kind === "transfer" && !category?.refund
+  const hideMerchant = isTransfer || d.subcategoryId === "money-transfer"
+  const requiresToSource = isTransfer && (d.categoryId === "inter-account" || d.categoryId === "app-wallet")
+  const isExpenseKind = type?.kind === "expense" && !category?.refund
+  const isLegacyReimbCategory = !!category?.reimbursable || d.categoryId === "non-reimbursable"
+  const isRefundTxn = (isExpenseKind && d.refund) || !!category?.refund
   const categories = categoriesForType(config, d.typeId, d.categoryId)
   const subcategories = d.categoryId ? subcategoriesFor(config, d.categoryId, d.subcategoryId) : []
-  const suggestions = suggestOpen ? suggestMerchants(merchants, d.merchantText) : []
+  const reimbSubs = d.reimbursementKind ? reimbursementSubcategoriesFor(config, d.reimbursementKind, d.reimbursementSubcategoryId) : []
+  const isReimb = d.reimbursementKind === "reimbursable" || !!category?.reimbursable
+  const activeMerchants = React.useMemo(() => activeItems(merchants).slice().sort((a, b) => a.name.localeCompare(b.name)), [merchants])
   const typedMerchant = d.merchantText.trim()
+  const suggestions = React.useMemo(() => {
+    if (!suggestOpen) return []
+    if (!typedMerchant || browseAll) return activeMerchants
+    return suggestMerchants(merchants, typedMerchant, activeMerchants.length)
+  }, [suggestOpen, typedMerchant, browseAll, activeMerchants, merchants])
   const isNewMerchant = !!typedMerchant && !d.merchantId && !findMerchant(merchants, typedMerchant)
+
+  React.useEffect(() => {
+    if (!suggestOpen) return
+    const item = merchantListRef.current?.children[activeIdx] as HTMLElement | undefined
+    item?.scrollIntoView({ block: "nearest" })
+  }, [activeIdx, suggestOpen])
 
   const applyMerchant = (m: Merchant) => {
     setSuggestOpen(false)
+    setBrowseAll(false)
     setD((p) => {
       const cat = m.categoryId ? lookup.categories.get(m.categoryId) : undefined
       return {
@@ -124,7 +153,8 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
     if (!d.typeId) return "Pick a type"
     if (!d.categoryId) return "Pick a category"
     if (!d.sourceId) return "Pick a payment source"
-    if (isTransfer && (!d.toSourceId || d.toSourceId === d.sourceId)) return "Pick a different destination account"
+    if (requiresToSource && !d.toSourceId) return "Pick a destination account"
+    if (isTransfer && d.toSourceId && d.toSourceId === d.sourceId) return "Pick a different destination account"
     const now = new Date().toISOString()
     let merchantId = d.merchantId
     if (!merchantId && typedMerchant) merchantId = findMerchant(merchants, typedMerchant)?.id
@@ -140,15 +170,20 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
       updatedAt: now,
     }
     if (d.subcategoryId) t.subcategoryId = d.subcategoryId
-    if (isTransfer) t.toSourceId = d.toSourceId
-    if (merchantId) t.merchantId = merchantId
-    const description = d.description.trim() || (!merchantId && typedMerchant ? typedMerchant : "")
+    if (isTransfer && d.toSourceId) t.toSourceId = d.toSourceId
+    if (!hideMerchant && merchantId) t.merchantId = merchantId
+    const description = d.description.trim() || (!hideMerchant && !merchantId && typedMerchant ? typedMerchant : "")
     if (description) t.description = description
     if (d.notes.trim()) t.notes = d.notes.trim()
     if (d.tags.length) t.tags = d.tags
     if (d.locationId) t.locationId = d.locationId
     if (d.personId) t.personId = d.personId
-    if (category?.reimbursable) t.reimbursed = d.reimbursed
+    if (isExpenseKind && d.reimbursementKind) {
+      t.reimbursementKind = d.reimbursementKind
+      if (d.reimbursementSubcategoryId) t.reimbursementSubcategoryId = d.reimbursementSubcategoryId
+    }
+    if (isExpenseKind && d.refund) t.refund = true
+    if (isReimb) t.reimbursed = d.reimbursed
     return t
   }
 
@@ -207,41 +242,128 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
           </FormField>
         </div>
 
-        <FormField label="Merchant" hint={isNewMerchant ? (
-          <span className="flex items-center gap-2">
-            <input type="checkbox" checked={d.saveMerchant} onChange={(e) => set("saveMerchant", e.target.checked)} />
-            Save “{typedMerchant}” as a new merchant
-          </span>
-        ) : undefined}>
-          <div className="relative">
-            <TextInput
-              placeholder="Search or type a new merchant"
-              autoComplete="off"
-              value={d.merchantText}
-              onFocus={() => setSuggestOpen(true)}
-              onBlur={() => setTimeout(() => setSuggestOpen(false), 150)}
-              onChange={(e) => {
-                setSuggestOpen(true)
-                const exact = findMerchant(merchants, e.target.value)
-                setD((p) => ({ ...p, merchantText: e.target.value, merchantId: exact?.id }))
-                if (exact && exact.id !== d.merchantId) applyMerchant(exact)
-              }}
-            />
-            {suggestions.length > 0 && (
-              <ul className="absolute inset-x-0 top-full z-10 mt-1 max-h-60 overflow-y-auto rounded-lg bg-popover p-1 shadow-lg ring-1 ring-foreground/10">
-                {suggestions.map((m) => (
-                  <li key={m.id}>
-                    <button type="button" className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-muted" onMouseDown={(e) => e.preventDefault()} onClick={() => applyMerchant(m)}>
-                      <StoreIcon className="size-4 text-muted-foreground" />
-                      <span className="flex-1 truncate">{m.name}</span>
-                      {m.categoryId && <span className="truncate text-xs text-muted-foreground">{lookup.categories.get(m.categoryId)?.name}</span>}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </FormField>
+        {!hideMerchant && (
+          <FormField label="Merchant" hint={isNewMerchant ? (
+            <span className="flex items-center gap-2">
+              <input type="checkbox" checked={d.saveMerchant} onChange={(e) => set("saveMerchant", e.target.checked)} />
+              Save “{typedMerchant}” as a new merchant
+            </span>
+          ) : undefined}>
+            <div className="relative">
+              <TextInput
+                ref={merchantInputRef}
+                role="combobox"
+                aria-expanded={suggestOpen}
+                aria-autocomplete="list"
+                placeholder="Select or search a merchant"
+                autoComplete="off"
+                className="pr-14"
+                value={d.merchantText}
+                onFocus={() => {
+                  setSuggestOpen(true)
+                  setBrowseAll(!!d.merchantId)
+                  const idx = d.merchantId ? activeMerchants.findIndex((m) => m.id === d.merchantId) : 0
+                  setActiveIdx(idx >= 0 ? idx : 0)
+                }}
+                onBlur={() => setTimeout(() => setSuggestOpen(false), 150)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault()
+                    if (!suggestOpen) {
+                      setSuggestOpen(true)
+                      setActiveIdx(0)
+                    } else if (suggestions.length) {
+                      setActiveIdx((i) => Math.min(i + 1, suggestions.length - 1))
+                    }
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault()
+                    if (suggestions.length) setActiveIdx((i) => Math.max(i - 1, 0))
+                  } else if (e.key === "Enter" && suggestOpen && suggestions[activeIdx]) {
+                    e.preventDefault()
+                    applyMerchant(suggestions[activeIdx])
+                  } else if (e.key === "Escape" && suggestOpen) {
+                    e.preventDefault()
+                    setSuggestOpen(false)
+                  }
+                }}
+                onChange={(e) => {
+                  setSuggestOpen(true)
+                  setBrowseAll(false)
+                  setActiveIdx(0)
+                  const exact = findMerchant(merchants, e.target.value)
+                  setD((p) => ({ ...p, merchantText: e.target.value, merchantId: exact?.id }))
+                }}
+              />
+              <div className="absolute inset-y-0 right-1 flex items-center gap-0.5">
+                {d.merchantText && (
+                  <button
+                    type="button"
+                    aria-label="Clear merchant"
+                    className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setD((p) => ({ ...p, merchantText: "", merchantId: undefined }))
+                      setBrowseAll(false)
+                      setSuggestOpen(true)
+                      setActiveIdx(0)
+                      merchantInputRef.current?.focus()
+                    }}
+                  >
+                    <XIcon className="size-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Toggle merchant list"
+                  className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    if (suggestOpen) {
+                      setSuggestOpen(false)
+                    } else {
+                      setBrowseAll(true)
+                      setSuggestOpen(true)
+                      const idx = d.merchantId ? activeMerchants.findIndex((m) => m.id === d.merchantId) : 0
+                      setActiveIdx(idx >= 0 ? idx : 0)
+                      merchantInputRef.current?.focus()
+                    }
+                  }}
+                >
+                  <ChevronDownIcon className={cn("size-4 transition-transform", suggestOpen && "rotate-180")} />
+                </button>
+              </div>
+              {suggestOpen && (
+                <ul ref={merchantListRef} role="listbox" className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-lg bg-popover p-1 shadow-lg ring-1 ring-foreground/10">
+                  {suggestions.length > 0 ? (
+                    suggestions.map((m, idx) => (
+                      <li key={m.id} role="option" aria-selected={m.id === d.merchantId}>
+                        <button
+                          type="button"
+                          className={cn(
+                            "flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-muted",
+                            idx === activeIdx && "bg-muted"
+                          )}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onMouseEnter={() => setActiveIdx(idx)}
+                          onClick={() => applyMerchant(m)}
+                        >
+                          <StoreIcon className="size-4 shrink-0 text-muted-foreground" />
+                          <span className="flex-1 truncate">{m.name}</span>
+                          {m.categoryId && <span className="truncate text-xs text-muted-foreground">{lookup.categories.get(m.categoryId)?.name}</span>}
+                          {m.id === d.merchantId && <CheckIcon className="size-3.5 shrink-0 text-primary" />}
+                        </button>
+                      </li>
+                    ))
+                  ) : (
+                    <li className="px-2 py-2 text-xs text-muted-foreground">
+                      No matching merchant{typedMerchant ? ` — keep typing to add “${typedMerchant}”` : ""}
+                    </li>
+                  )}
+                </ul>
+              )}
+            </div>
+          </FormField>
+        )}
 
         <FormField label="Type">
           <div className="flex flex-wrap gap-1.5">
@@ -282,27 +404,100 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <FormField label={isTransfer ? "From" : category?.refund ? "Received in" : "Paid from"} className={isTransfer ? "" : "col-span-2"}>
+          <FormField label={isTransfer ? "From" : isRefundTxn ? "Received in" : "Paid from"} className={isTransfer ? "" : "col-span-2"}>
             <NativeSelect value={d.sourceId} onChange={(e) => set("sourceId", e.target.value)}>
               <option value="">Select…</option>
               <SourceOptions config={config} keepId={d.sourceId} />
             </NativeSelect>
           </FormField>
           {isTransfer && (
-            <FormField label="To">
+            <FormField label={requiresToSource ? "To" : "To (optional)"}>
               <NativeSelect value={d.toSourceId} onChange={(e) => set("toSourceId", e.target.value)}>
-                <option value="">Select…</option>
+                <option value="">{requiresToSource ? "Select…" : "External / none"}</option>
                 <SourceOptions config={config} keepId={d.toSourceId} />
               </NativeSelect>
             </FormField>
           )}
         </div>
 
+        {isExpenseKind && (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={d.refund} onChange={(e) => set("refund", e.target.checked)} />
+            <span>
+              Refund / cashback <span className="text-xs text-muted-foreground">(offsets this category’s spending)</span>
+            </span>
+          </label>
+        )}
+
         <FormField label="Description">
           <TextInput placeholder="What was it for?" value={d.description} onChange={(e) => set("description", e.target.value)} />
         </FormField>
 
-        {category?.reimbursable && (
+        {isExpenseKind && !isLegacyReimbCategory && (
+          <div className="grid gap-3 rounded-lg border border-border/70 bg-muted/20 p-3">
+            <FormField label="For others / reimbursement">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { value: "" as const, label: "Personal" },
+                  ...REIMBURSEMENT_KINDS.map((k) => ({ value: k.value, label: k.label })),
+                ].map((opt) => (
+                  <button
+                    type="button"
+                    key={opt.value || "personal"}
+                    onClick={() =>
+                      setD((p) => ({
+                        ...p,
+                        reimbursementKind: opt.value,
+                        reimbursementSubcategoryId: p.reimbursementKind === opt.value ? p.reimbursementSubcategoryId : "",
+                        reimbursed: opt.value === "reimbursable" ? p.reimbursed : false,
+                      }))
+                    }
+                    className={cn(
+                      "rounded-full border px-3 py-1 text-xs",
+                      d.reimbursementKind === opt.value ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </FormField>
+
+            {d.reimbursementKind && (
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="Subcategory">
+                  <NativeSelect value={d.reimbursementSubcategoryId} disabled={!reimbSubs.length} onChange={(e) => set("reimbursementSubcategoryId", e.target.value)}>
+                    <option value="">{reimbSubs.length ? "None" : "—"}</option>
+                    {reimbSubs.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </FormField>
+                <FormField label="Person">
+                  <NativeSelect value={d.personId} onChange={(e) => set("personId", e.target.value)}>
+                    <option value="">—</option>
+                    {activeItems(config.people, d.personId).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </FormField>
+              </div>
+            )}
+
+            {isReimb && (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={d.reimbursed} onChange={(e) => set("reimbursed", e.target.checked)} />
+                Already reimbursed
+              </label>
+            )}
+          </div>
+        )}
+
+        {(!isExpenseKind || isLegacyReimbCategory) && category?.reimbursable && (
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={d.reimbursed} onChange={(e) => set("reimbursed", e.target.checked)} />
             Already reimbursed
@@ -329,7 +524,7 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
                 </div>
               </FormField>
             )}
-            <div className="grid grid-cols-2 gap-3">
+            <div className={cn("grid gap-3", !(isExpenseKind && !isLegacyReimbCategory && d.reimbursementKind) && "grid-cols-2")}>
               <FormField label="Place">
                 <NativeSelect value={d.locationId} onChange={(e) => set("locationId", e.target.value)}>
                   <option value="">—</option>
@@ -340,16 +535,18 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
                   ))}
                 </NativeSelect>
               </FormField>
-              <FormField label="Person (for / with)">
-                <NativeSelect value={d.personId} onChange={(e) => set("personId", e.target.value)}>
-                  <option value="">—</option>
-                  {activeItems(config.people, d.personId).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </FormField>
+              {!(isExpenseKind && !isLegacyReimbCategory && d.reimbursementKind) && (
+                <FormField label="Person (for / with)">
+                  <NativeSelect value={d.personId} onChange={(e) => set("personId", e.target.value)}>
+                    <option value="">—</option>
+                    {activeItems(config.people, d.personId).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </FormField>
+              )}
             </div>
             <FormField label="Notes">
               <textarea className="min-h-20 rounded-lg border border-input bg-transparent px-2.5 py-2 text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30" value={d.notes} onChange={(e) => set("notes", e.target.value)} />

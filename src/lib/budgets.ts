@@ -1,4 +1,4 @@
-import { isSpend, type Lookup } from "./taxonomy"
+import { isCategorizedRefund, isSpend, type Lookup } from "./taxonomy"
 import type { Budget, Transaction } from "./types"
 import { monthOf } from "./dates"
 
@@ -17,12 +17,17 @@ export type BudgetStatus = {
   state: "ok" | "warning" | "over"
 }
 
-/** Spending against each budget for one month. Refunds and non-expense types never count. */
+/** Net spending against each budget for one month: adds expenses and subtracts categorized refunds. */
 export function budgetStatuses(budgets: Budget[], txns: Transaction[], month: string, lookup: Lookup): BudgetStatus[] {
-  const monthSpend = txns.filter((t) => monthOf(t.date) === month && isSpend(t, lookup))
+  const inMonth = txns.filter((t) => monthOf(t.date) === month)
   return budgets.map((budget) => {
     const limit = budgetAmountFor(budget, month)
-    const spent = monthSpend.filter((t) => budgetMatches(budget, t)).reduce((s, t) => s + t.amount, 0)
+    const raw = inMonth.filter((t) => budgetMatches(budget, t)).reduce((s, t) => {
+      if (isSpend(t, lookup)) return s + t.amount
+      if (isCategorizedRefund(t, lookup)) return s - t.amount
+      return s
+    }, 0)
+    const spent = Math.max(0, Math.round(raw * 100) / 100)
     const ratio = limit > 0 ? spent / limit : spent > 0 ? Infinity : 0
     return { budget, limit, spent, remaining: limit - spent, ratio, state: ratio > 1 ? "over" : ratio >= 0.8 ? "warning" : "ok" }
   })

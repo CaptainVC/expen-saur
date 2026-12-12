@@ -106,9 +106,9 @@ export function sampleFiles(now = new Date()): Record<string, unknown> {
       const [lo, hi] = amounts[id]
       fromMerchant(1 + Math.floor(rand() * days), id, Math.round((lo + rand() * (hi - lo)) / 10) * 10)
     }
-    add(14, { amount: 650, typeId: "other-expense", categoryId: "reimbursable", sourceId: "card-1", description: "Team lunch (to be reimbursed)", reimbursed: i > 0 })
-    add(18, { amount: 1200, typeId: "other-expense", categoryId: "non-reimbursable", subcategoryId: "gifts", sourceId: "bank-1", description: "Birthday gift" })
-    add(22, { amount: 240, typeId: "transfer", categoryId: "refund", sourceId: "bank-2", description: "Order refund" })
+    add(14, { amount: 650, typeId: "expense", categoryId: "food", subcategoryId: "food-other", sourceId: "card-1", description: "Team lunch (to be reimbursed)", reimbursementKind: "reimbursable", reimbursementSubcategoryId: "work-reimb", reimbursed: i > 0 })
+    add(18, { amount: 1200, typeId: "expense", categoryId: "shopping", subcategoryId: "shopping-other", sourceId: "bank-1", description: "Birthday gift", reimbursementKind: "non-reimbursable", reimbursementSubcategoryId: "gifts" })
+    add(22, { amount: 240, typeId: "expense", categoryId: "shopping", subcategoryId: "clothes", sourceId: "bank-2", description: "Order refund", refund: true })
 
     files[PATHS.month(month)] = { version: 1, month, transactions: txns } satisfies MonthFile
   }

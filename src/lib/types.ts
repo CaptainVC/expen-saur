@@ -33,6 +33,21 @@ export type Subcategory = {
   archived?: boolean
 }
 
+/** Orthogonal classification for expenses paid for others or expected back. */
+export type ReimbursementKind = "reimbursable" | "non-reimbursable"
+
+export const REIMBURSEMENT_KINDS: { value: ReimbursementKind; label: string; description: string }[] = [
+  { value: "reimbursable", label: "Reimbursable", description: "Expenses paid for others that you expect back." },
+  { value: "non-reimbursable", label: "Non-reimbursable", description: "Expenses paid for others (gifts, family, donations) not expected back." },
+]
+
+export type ReimbursementSubcategory = {
+  id: string
+  kind: ReimbursementKind
+  name: string
+  archived?: boolean
+}
+
 export type SourceKind = "bank" | "credit_card" | "wallet" | "cash" | "app_wallet"
 
 export const SOURCE_KINDS: { value: SourceKind; label: string }[] = [
@@ -59,6 +74,8 @@ export type AppConfig = {
   types: TxnType[]
   categories: Category[]
   subcategories: Subcategory[]
+  /** Subcategories for reimbursable and non-reimbursable expenses. */
+  reimbursementSubcategories?: ReimbursementSubcategory[]
   sources: PaymentSource[]
   tags: NamedItem[]
   locations: NamedItem[]
@@ -97,8 +114,14 @@ export type Transaction = {
   tags?: string[]
   locationId?: string
   personId?: string
-  /** For reimbursable categories: has the money been paid back? */
+  /** Optional classification alongside type/category when paid for someone else or to be reimbursed. */
+  reimbursementKind?: ReimbursementKind
+  /** Optional subcategory under reimbursementKind (e.g. Gifts, Friends / Split, Work). */
+  reimbursementSubcategoryId?: string
+  /** For reimbursable expenses: has the money been paid back? */
   reimbursed?: boolean
+  /** True when money is coming back (return / refund / cashback) against this transaction's category. */
+  refund?: boolean
   createdAt: string
   updatedAt: string
 }

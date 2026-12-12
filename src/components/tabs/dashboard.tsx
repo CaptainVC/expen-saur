@@ -1,18 +1,21 @@
 import * as React from "react"
+import { cn } from "cn"
 import { ArrowLeftRightIcon, CalendarIcon, HandCoinsIcon, PiggyBankIcon, ReceiptIcon, Undo2Icon, WalletIcon } from "lucide-react"
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts"
 
-import { defaultRangeState, EmptyState, Kpi, Money, ProgressBar, RangePicker, SubTabs, type RangeState } from "@/components/common"
+import { defaultRangeState, Kpi, Money, ProgressBar, RangePicker, SubTabs, type RangeState } from "@/components/common"
+import { BreakdownView } from "@/components/tabs/breakdown"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart"
 import { useAppData, useTransactions } from "@/hooks/use-data"
+import { usePersistedRange, usePersistedState } from "@/hooks/use-persisted"
 import { useNavigate, type Route } from "@/hooks/use-route"
-import { dailySpend, groupSum, monthlySeries, spendOnly, summarize, type Group } from "@/lib/analytics"
+import { dailySpend, monthlySeries, netGroupSum, summarize, type Group } from "@/lib/analytics"
 import { budgetStatuses, budgetTotals } from "@/lib/budgets"
 import { currentMonth, daysInMonth, monthsBetween, presetRange, todayYmd } from "@/lib/dates"
 import { formatCompact, formatMoney, formatPercent, formatShortMonth } from "@/lib/format"
-import { categoryName, sourceName, subcategoryName } from "@/lib/taxonomy"
+import { categoryName, isForOthers, sourceName } from "@/lib/taxonomy"
 
 /** Distinct hues that read well in both themes. */
 export const PALETTE = ["oklch(0.72 0.15 160)", "oklch(0.7 0.16 250)", "oklch(0.75 0.15 70)", "oklch(0.68 0.19 20)", "oklch(0.7 0.17 300)", "oklch(0.76 0.13 200)", "oklch(0.72 0.16 120)", "oklch(0.7 0.14 340)", "oklch(0.65 0.05 260)"]
@@ -49,11 +52,11 @@ function BarList({ groups, label, total, onSelect, limit = 8 }: { groups: Group[
               <span className="shrink-0 text-xs text-muted-foreground">×{g.count}</span>
             </span>
             <span className="shrink-0 tabular-nums">
-              {formatMoney(g.amount)} <span className="text-xs text-muted-foreground">{total ? formatPercent(g.amount / total) : ""}</span>
+              {formatMoney(g.amount)} <span className="text-xs text-muted-foreground">{total > 0 && g.amount > 0 ? formatPercent(g.amount / total) : ""}</span>
             </span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-            <div className="h-full rounded-full" style={{ width: `${total ? (g.amount / total) * 100 : 0}%`, background: PALETTE[i % PALETTE.length] }} />
+            <div className="h-full rounded-full" style={{ width: `${total > 0 ? Math.min(100, Math.max(0, (g.amount / total) * 100)) : 0}%`, background: PALETTE[i % PALETTE.length] }} />
           </div>
         </button>
       ))}
@@ -66,35 +69,76 @@ function BarList({ groups, label, total, onSelect, limit = 8 }: { groups: Group[
   )
 }
 
+type Scope = "all" | "personal" | "for-others"
+
 function Overview({ range }: { range: RangeState }) {
   const { lookup, budgets } = useAppData()
   const navigate = useNavigate()
   const { transactions, loading } = useTransactions(range.range)
-  const s = summarize(transactions, lookup)
-  const spend = spendOnly(transactions, lookup)
+  const [scope, setScope] = usePersistedState<Scope>("dashboard-scope", () => "all")
+  const scoped = React.useMemo(
+    () =>
+      scope === "all"
+        ? transactions
+        : scope === "personal"
+          ? transactions.filter((t) => !isForOthers(t, lookup))
+          : transactions.filter((t) => isForOthers(t, lookup)),
+    [transactions, scope, lookup]
+  )
+  const s = summarize(scoped, lookup)
   const months = monthsBetween(range.range.from, range.range.to)
   const single = months.length === 1 ? months[0] : null
   const elapsedDays = single ? (single === currentMonth() ? Number(todayYmd().slice(8)) : daysInMonth(single)) : months.reduce((a, m) => a + (m === currentMonth() ? Number(todayYmd().slice(8)) : daysInMonth(m)), 0)
-  const rangeParams = { from: range.range.from, to: range.range.to }
+  const rangeParams = {
+    ...(range.preset !== "custom" ? { preset: range.preset } : { from: range.range.from, to: range.range.to }),
+    ...(scope !== "all" ? { reimbursement: scope } : {}),
+  }
   const toTxns = (params: Record<string, string>) => navigate("transactions", "list", { ...rangeParams, ...params })
 
-  const byCategory = groupSum(spend, (t) => t.categoryId)
-  const byMerchant = groupSum(
-    spend.filter((t) => t.merchantId),
-    (t) => t.merchantId
+  const byCategory = netGroupSum(scoped, (t) => t.categoryId, lookup)
+  const byMerchant = netGroupSum(
+    scoped.filter((t) => t.merchantId),
+    (t) => t.merchantId,
+    lookup
   )
-  const bySource = groupSum(spend, (t) => t.sourceId)
+  const bySource = netGroupSum(scoped, (t) => t.sourceId, lookup)
   const budget = single && budgets.length ? budgetTotals(budgetStatuses(budgets, transactions, single, lookup)) : null
 
   const chartData: { x: string | number; amount: number }[] = single
-    ? dailySpend(transactions, single, lookup).map((d) => ({ x: d.day, amount: d.amount }))
-    : monthlySeries(transactions, range.range, lookup).map((m) => ({ x: m.month, amount: m.total }))
+    ? dailySpend(scoped, single, lookup).map((d) => ({ x: d.day, amount: d.amount }))
+    : monthlySeries(scoped, range.range, lookup).map((m) => ({ x: m.month, amount: m.total }))
   const chartConfig = { amount: { label: "Spent", color: PALETTE[0] } } satisfies ChartConfig
 
   if (loading && !transactions.length) return <p className="py-10 text-center text-sm text-muted-foreground">Loading…</p>
 
+  const hasForOthers = transactions.some((t) => isForOthers(t, lookup))
+
   return (
     <div className="flex flex-col gap-4">
+      {hasForOthers && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              ["all", "All expenses"],
+              ["personal", "Personal only"],
+              ["for-others", "For others"],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setScope(val)}
+              className={cn(
+                "rounded-full border px-3 py-1 text-xs",
+                scope === val ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Kpi label="Spent" icon={ReceiptIcon} value={formatMoney(s.netSpent)} hint={s.refunds ? `after ${formatMoney(s.refunds)} refunds` : `${s.spendCount} expenses`} />
         <Kpi label="Avg per day" icon={CalendarIcon} value={formatMoney(elapsedDays ? s.netSpent / elapsedDays : 0)} hint={`${elapsedDays} days`} />
@@ -148,7 +192,7 @@ function Overview({ range }: { range: RangeState }) {
             <CardTitle>By category</CardTitle>
           </CardHeader>
           <CardContent>
-            <BarList groups={byCategory} total={s.spent} label={(k) => categoryName(k, lookup)} onSelect={(k) => toTxns({ category: k })} />
+            <BarList groups={byCategory} total={s.netSpent} label={(k) => categoryName(k, lookup)} onSelect={(k) => toTxns({ category: k })} />
           </CardContent>
         </Card>
         <Card>
@@ -156,7 +200,7 @@ function Overview({ range }: { range: RangeState }) {
             <CardTitle>Top merchants</CardTitle>
           </CardHeader>
           <CardContent>
-            <BarList groups={byMerchant} total={s.spent} label={(k) => lookup.merchants.get(k)?.name ?? k} onSelect={(k) => toTxns({ merchant: k })} />
+            <BarList groups={byMerchant} total={s.netSpent} label={(k) => lookup.merchants.get(k)?.name ?? k} onSelect={(k) => toTxns({ merchant: k })} />
           </CardContent>
         </Card>
         <Card>
@@ -164,7 +208,7 @@ function Overview({ range }: { range: RangeState }) {
             <CardTitle>By payment source</CardTitle>
           </CardHeader>
           <CardContent>
-            <BarList groups={bySource} total={s.spent} label={(k) => sourceName(k, lookup)} onSelect={(k) => toTxns({ source: k })} />
+            <BarList groups={bySource} total={s.netSpent} label={(k) => sourceName(k, lookup)} onSelect={(k) => toTxns({ source: k })} />
           </CardContent>
         </Card>
       </div>
@@ -172,24 +216,29 @@ function Overview({ range }: { range: RangeState }) {
   )
 }
 
+const REST_KEY = "__rest__"
+
 function Trends() {
   const { lookup } = useAppData()
-  const [range, setRange] = React.useState<RangeState>(() => ({ preset: "last-6", range: presetRange("last-6") }))
+  const [range, setRange] = usePersistedRange("trends-range", () => ({ preset: "last-6", range: presetRange("last-6") }))
   const { transactions, loading } = useTransactions(range.range)
   const series = monthlySeries(transactions, range.range, lookup)
-  const top = groupSum(spendOnly(transactions, lookup), (t) => t.categoryId)
+  const top = netGroupSum(transactions, (t) => t.categoryId, lookup)
   const keys = top.slice(0, 8).map((g) => g.key)
+  const restKeys = top.slice(8).map((g) => g.key)
+  const hasRest = restKeys.length > 0
+  const seriesKeys = hasRest ? [...keys, REST_KEY] : keys
   const data = series.map((r) => {
     const row: Record<string, number | string> = { month: r.month, invested: r.invested }
-    let other = r.total
-    for (const k of keys) {
-      row[k] = r.byCategory[k] ?? 0
-      other -= r.byCategory[k] ?? 0
-    }
-    row.other = other
+    for (const k of keys) row[k] = Math.max(0, r.byCategory[k] ?? 0)
+    if (hasRest) row[REST_KEY] = Math.max(0, restKeys.reduce((a, k) => a + (r.byCategory[k] ?? 0), 0))
     return row
   })
-  const config: ChartConfig = Object.fromEntries([...keys.map((k, i) => [k, { label: categoryName(k, lookup), color: PALETTE[i % PALETTE.length] }]), ["other", { label: "Other", color: PALETTE[8] }]])
+  const colorOf = new Map<string, string>(keys.map((k, i) => [k, PALETTE[i % PALETTE.length]]))
+  if (hasRest) colorOf.set(REST_KEY, PALETTE[8])
+  const config: ChartConfig = Object.fromEntries(
+    seriesKeys.map((k) => [k, { label: k === REST_KEY ? "Other categories" : categoryName(k, lookup), color: colorOf.get(k) }])
+  )
   // Months before you started tracking would drag the average down, so only months with spending count.
   const active = series.filter((r) => r.total > 0)
   const avg = active.length ? active.reduce((a, r) => a + r.total, 0) / active.length : 0
@@ -213,15 +262,15 @@ function Trends() {
                   <XAxis dataKey="month" tickLine={false} axisLine={false} tickFormatter={(v) => formatShortMonth(String(v))} />
                   <YAxis tickLine={false} axisLine={false} width={48} tickFormatter={(v: number) => formatCompact(v)} />
                   <ChartTooltip cursor={{ fillOpacity: 0.3 }} content={<Tip labelFormat={(l) => formatShortMonth(String(l))} />} />
-                  {[...keys, "other"].map((k) => (
-                    <Bar key={k} dataKey={k} name={String(config[k].label)} stackId="spend" fill={`var(--color-${k})`} />
+                  {seriesKeys.map((k) => (
+                    <Bar key={k} dataKey={k} name={String(config[k].label)} stackId="spend" fill={colorOf.get(k)} />
                   ))}
                 </BarChart>
               </ChartContainer>
               <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                {[...keys, "other"].map((k) => (
+                {seriesKeys.map((k) => (
                   <span key={k} className="flex items-center gap-1.5">
-                    <span className="size-2 rounded-full" style={{ background: `var(--color-${k})` }} />
+                    <span className="size-2 rounded-full" style={{ background: colorOf.get(k) }} />
                     {config[k].label}
                   </span>
                 ))}
@@ -265,76 +314,9 @@ function Trends() {
   )
 }
 
-function Breakdown({ range }: { range: RangeState }) {
-  const { lookup, config } = useAppData()
-  const navigate = useNavigate()
-  const { transactions } = useTransactions(range.range)
-  const rangeParams = { from: range.range.from, to: range.range.to }
-
-  const tree = config.types
-    .map((type) => {
-      const txns = transactions.filter((t) => t.typeId === type.id)
-      const cats = groupSum(txns, (t) => t.categoryId).map((c) => ({
-        ...c,
-        subs: groupSum(
-          txns.filter((t) => t.categoryId === c.key),
-          (t) => t.subcategoryId
-        ),
-      }))
-      return { type, total: txns.reduce((a, t) => a + t.amount, 0), count: txns.length, cats }
-    })
-    .filter((x) => x.count > 0)
-
-  if (!tree.length) return <EmptyState title="No transactions in this period" />
-
-  return (
-    <div className="flex flex-col gap-4">
-      {tree.map(({ type, total, count, cats }) => (
-        <Card key={type.id} size="sm">
-          <CardHeader>
-            <CardTitle className="flex items-baseline justify-between gap-2">
-              <span>{type.name}</span>
-              <Money value={total} />
-            </CardTitle>
-            <CardDescription>
-              {count} transactions · {type.kind}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col divide-y">
-            {cats.map((c) => (
-              <div key={c.key} className="py-2">
-                <button className="flex w-full items-baseline justify-between gap-2 text-left font-medium hover:underline" onClick={() => navigate("transactions", "list", { ...rangeParams, category: c.key })}>
-                  <span className="truncate">
-                    {categoryName(c.key, lookup)} <span className="text-xs font-normal text-muted-foreground">×{c.count}</span>
-                  </span>
-                  <span className="shrink-0 tabular-nums">
-                    {formatMoney(c.amount)} <span className="text-xs font-normal text-muted-foreground">{formatPercent(c.amount / total)}</span>
-                  </span>
-                </button>
-                {c.subs.length > 1 || c.subs[0]?.key ? (
-                  <div className="mt-1 flex flex-col gap-0.5 pl-3">
-                    {c.subs.map((sc) => (
-                      <button key={sc.key} className="flex items-baseline justify-between gap-2 text-left text-sm text-muted-foreground hover:text-foreground" onClick={() => sc.key && navigate("transactions", "list", { ...rangeParams, category: c.key, subcategory: sc.key })}>
-                        <span className="truncate">
-                          {sc.key ? subcategoryName(sc.key, lookup) : "No subcategory"} ×{sc.count}
-                        </span>
-                        <span className="shrink-0 tabular-nums">{formatMoney(sc.amount)}</span>
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      ))}
-    </div>
-  )
-}
-
 export function DashboardTab({ route }: { route: Route }) {
   const navigate = useNavigate()
-  const [range, setRange] = React.useState<RangeState>(defaultRangeState)
+  const [range, setRange] = usePersistedRange("dashboard-range", defaultRangeState)
   const sub = route.sub === "trends" || route.sub === "breakdown" ? route.sub : "overview"
   return (
     <div className="flex flex-col gap-4">
@@ -350,7 +332,7 @@ export function DashboardTab({ route }: { route: Route }) {
       {sub !== "trends" && <RangePicker value={range} onChange={setRange} />}
       {sub === "overview" && <Overview range={range} />}
       {sub === "trends" && <Trends />}
-      {sub === "breakdown" && <Breakdown range={range} />}
+      {sub === "breakdown" && <BreakdownView range={range} />}
     </div>
   )
 }
