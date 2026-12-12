@@ -1,15 +1,28 @@
-import type { AppConfig, BudgetsFile, Category, MerchantsFile, NamedItem, Subcategory } from "./types"
+import type { AppConfig, BudgetsFile, Category, MerchantsFile, NamedItem, ReimbursementSubcategory, Subcategory } from "./types"
 
 const subs = (categoryId: string, items: [string, string][]): Subcategory[] =>
   items.map(([id, name]) => ({ id, categoryId, name }))
 
 const named = (items: [string, string][]): NamedItem[] => items.map(([id, name]) => ({ id, name }))
 
+export const defaultReimbursementSubcategories = (): ReimbursementSubcategory[] => [
+  { id: "friends-split", kind: "reimbursable", name: "Friends / Split" },
+  { id: "family-reimb", kind: "reimbursable", name: "Family" },
+  { id: "work-reimb", kind: "reimbursable", name: "Work" },
+  { id: "other-reimb", kind: "reimbursable", name: "Other" },
+  { id: "gifts", kind: "non-reimbursable", name: "Gifts" },
+  { id: "family-support", kind: "non-reimbursable", name: "Family" },
+  { id: "for-others", kind: "non-reimbursable", name: "Paid for Others" },
+  { id: "donation", kind: "non-reimbursable", name: "Donation" },
+  { id: "other-non-reimb", kind: "non-reimbursable", name: "Other" },
+]
+
 const categories: Category[] = [
   { id: "mutual-fund", typeId: "investment", name: "Mutual Fund" },
   { id: "us-stocks", typeId: "investment", name: "US Stocks" },
   { id: "inter-account", typeId: "transfer", name: "Inter Account Transfer" },
   { id: "app-wallet", typeId: "transfer", name: "App Wallet Transfer" },
+  { id: "pass-through", typeId: "transfer", name: "Pass-through Transfer" },
   { id: "refund", typeId: "transfer", name: "Refund", refund: true },
   { id: "housing", typeId: "expense", name: "Housing" },
   { id: "food", typeId: "expense", name: "Food" },
@@ -19,8 +32,8 @@ const categories: Category[] = [
   { id: "travel", typeId: "expense", name: "Travel" },
   { id: "vehicle", typeId: "expense", name: "Vehicle" },
   { id: "shopping", typeId: "expense", name: "Shopping" },
-  { id: "reimbursable", typeId: "other-expense", name: "Reimbursable", reimbursable: true },
-  { id: "non-reimbursable", typeId: "other-expense", name: "Non Reimbursable" },
+  { id: "personal-care", typeId: "expense", name: "Personal Care" },
+  { id: "other", typeId: "expense", name: "Other" },
 ]
 
 const subcategories: Subcategory[] = [
@@ -87,12 +100,21 @@ const subcategories: Subcategory[] = [
     ["clothes", "Clothes"],
     ["footwear", "Footwear"],
     ["electronics", "Electronics"],
-    ["personal-care", "Personal Care"],
     ["home-kitchen", "Home & Kitchen"],
     ["sports-gear", "Sports Gear"],
     ["shopping-other", "Others"],
   ]),
-  ...subs("non-reimbursable", [["gifts", "Gifts"]]),
+  ...subs("personal-care", [
+    ["haircut-salon", "Haircut & Salon"],
+    ["skincare-grooming", "Skincare & Grooming"],
+    ["personal-care-other", "Others"],
+  ]),
+  ...subs("other", [
+    ["money-transfer", "Money Transfer"],
+    ["tax-govt", "Tax & Govt"],
+    ["donation", "Donation"],
+    ["other-misc", "Misc"],
+  ]),
 ]
 
 /** Generic starter configuration. Personal names (banks, cards, people) belong only in your private data. */
@@ -104,10 +126,10 @@ export function defaultConfig(): AppConfig {
       { id: "investment", name: "Investment", kind: "investment" },
       { id: "transfer", name: "Transfer", kind: "transfer" },
       { id: "expense", name: "Expense", kind: "expense" },
-      { id: "other-expense", name: "Other Expenses", kind: "expense" },
     ],
     categories: structuredClone(categories),
     subcategories: structuredClone(subcategories),
+    reimbursementSubcategories: defaultReimbursementSubcategories(),
     sources: [
       { id: "bank-1", name: "Bank Account 1", kind: "bank" },
       { id: "bank-2", name: "Bank Account 2", kind: "bank" },

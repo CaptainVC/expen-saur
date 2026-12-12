@@ -1,9 +1,10 @@
-import type { AppConfig, Category, Merchant, PaymentSource, Subcategory, Transaction, TxnType, TypeKind } from "./types"
+import type { AppConfig, Category, Merchant, PaymentSource, ReimbursementKind, ReimbursementSubcategory, Subcategory, Transaction, TxnType, TypeKind } from "./types"
 
 export type Lookup = {
   types: Map<string, TxnType>
   categories: Map<string, Category>
   subcategories: Map<string, Subcategory>
+  reimbursementSubcategories: Map<string, ReimbursementSubcategory>
   sources: Map<string, PaymentSource>
   merchants: Map<string, Merchant>
   tags: Map<string, string>
@@ -19,6 +20,7 @@ export function buildLookup(config: AppConfig, merchants: Merchant[]): Lookup {
     types: byId(config.types),
     categories: byId(config.categories),
     subcategories: byId(config.subcategories),
+    reimbursementSubcategories: byId(config.reimbursementSubcategories ?? []),
     sources: byId(config.sources),
     merchants: byId(merchants),
     tags: names(config.tags),
@@ -33,13 +35,29 @@ export function kindOf(t: Transaction, lookup: Lookup): TypeKind {
   return lookup.types.get(t.typeId)?.kind ?? "expense"
 }
 
-export const isRefund = (t: Transaction, lookup: Lookup) => lookup.categories.get(t.categoryId)?.refund === true
+export const isRefund = (t: Transaction, lookup: Lookup) => t.refund === true || lookup.categories.get(t.categoryId)?.refund === true
+
+/** A refund attached to an expense-kind category so it nets against that category, merchant and budget. */
+export const isCategorizedRefund = (t: Transaction, lookup: Lookup) => isRefund(t, lookup) && kindOf(t, lookup) === "expense"
 
 export const isSpend = (t: Transaction, lookup: Lookup) => kindOf(t, lookup) === "expense" && !isRefund(t, lookup)
+
+/** Orthogonal reimbursement classification, with fallback to legacy reimbursable/non-reimbursable categories. */
+export function reimbursementKindOf(t: Transaction, lookup: Lookup): ReimbursementKind | undefined {
+  if (t.reimbursementKind) return t.reimbursementKind
+  if (lookup.categories.get(t.categoryId)?.reimbursable) return "reimbursable"
+  if (t.categoryId === "non-reimbursable") return "non-reimbursable"
+  return undefined
+}
+
+export const isReimbursable = (t: Transaction, lookup: Lookup) => reimbursementKindOf(t, lookup) === "reimbursable"
+export const isNonReimbursable = (t: Transaction, lookup: Lookup) => reimbursementKindOf(t, lookup) === "non-reimbursable"
+export const isForOthers = (t: Transaction, lookup: Lookup) => reimbursementKindOf(t, lookup) !== undefined
 
 export const typeName = (id: string | undefined, l: Lookup) => (id && l.types.get(id)?.name) || UNKNOWN
 export const categoryName = (id: string | undefined, l: Lookup) => (id && l.categories.get(id)?.name) || UNKNOWN
 export const subcategoryName = (id: string | undefined, l: Lookup) => (id ? l.subcategories.get(id)?.name : undefined) ?? "—"
+export const reimbursementSubcategoryName = (id: string | undefined, l: Lookup) => (id ? l.reimbursementSubcategories.get(id)?.name : undefined) ?? "—"
 export const sourceName = (id: string | undefined, l: Lookup) => (id && l.sources.get(id)?.name) || UNKNOWN
 export const merchantName = (id: string | undefined, l: Lookup) => (id ? l.merchants.get(id)?.name : undefined)
 
@@ -63,6 +81,12 @@ export const subcategoriesFor = (config: AppConfig, categoryId: string, keepId?:
     keepId
   )
 
+export const reimbursementSubcategoriesFor = (config: AppConfig, kind: ReimbursementKind, keepId?: string) =>
+  active(
+    (config.reimbursementSubcategories ?? []).filter((s) => s.kind === kind),
+    keepId
+  )
+
 export const activeItems = active
 
 export type ConfigIssue = { level: "error" | "warning"; message: string }
@@ -81,6 +105,7 @@ export function validateConfig(config: AppConfig): ConfigIssue[] {
   dupCheck("type", config.types)
   dupCheck("category", config.categories)
   dupCheck("subcategory", config.subcategories)
+  dupCheck("reimbursement subcategory", config.reimbursementSubcategories ?? [])
   dupCheck("payment source", config.sources)
   const typeIds = new Set(config.types.map((t) => t.id))
   const catIds = new Set(config.categories.map((c) => c.id))

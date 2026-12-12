@@ -1,5 +1,6 @@
 import { DataSync } from "@/components/config/data-sync"
 import { ListEditor } from "@/components/config/list-editor"
+import { ReimbursementEditor } from "@/components/config/reimbursement-editor"
 import { TaxonomyEditor } from "@/components/config/taxonomy-editor"
 import { SubTabs } from "@/components/common"
 import { useNavigate, type Route } from "@/hooks/use-route"
@@ -19,7 +20,12 @@ export function ConfigurationTab({ route }: { route: Route }) {
   return (
     <div className="flex flex-col gap-4">
       <SubTabs tabs={[...SUBS]} value={sub} onChange={(v) => navigate("configuration", v)} />
-      {sub === "categories" && <TaxonomyEditor />}
+      {sub === "categories" && (
+        <div className="flex flex-col gap-8">
+          <TaxonomyEditor />
+          <ReimbursementEditor />
+        </div>
+      )}
       {sub === "sources" && <ListEditor list="sources" />}
       {sub === "labels" && (
         <div className="flex flex-col gap-8">
