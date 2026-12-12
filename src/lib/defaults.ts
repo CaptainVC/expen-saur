@@ -1,0 +1,134 @@
+import type { AppConfig, BudgetsFile, Category, MerchantsFile, NamedItem, Subcategory } from "./types"
+
+const subs = (categoryId: string, items: [string, string][]): Subcategory[] =>
+  items.map(([id, name]) => ({ id, categoryId, name }))
+
+const named = (items: [string, string][]): NamedItem[] => items.map(([id, name]) => ({ id, name }))
+
+const categories: Category[] = [
+  { id: "mutual-fund", typeId: "investment", name: "Mutual Fund" },
+  { id: "us-stocks", typeId: "investment", name: "US Stocks" },
+  { id: "inter-account", typeId: "transfer", name: "Inter Account Transfer" },
+  { id: "app-wallet", typeId: "transfer", name: "App Wallet Transfer" },
+  { id: "refund", typeId: "transfer", name: "Refund", refund: true },
+  { id: "housing", typeId: "expense", name: "Housing" },
+  { id: "food", typeId: "expense", name: "Food" },
+  { id: "health", typeId: "expense", name: "Health" },
+  { id: "subscriptions", typeId: "expense", name: "Subscriptions & Recharges" },
+  { id: "entertainment", typeId: "expense", name: "Entertainment" },
+  { id: "travel", typeId: "expense", name: "Travel" },
+  { id: "vehicle", typeId: "expense", name: "Vehicle" },
+  { id: "shopping", typeId: "expense", name: "Shopping" },
+  { id: "reimbursable", typeId: "other-expense", name: "Reimbursable", reimbursable: true },
+  { id: "non-reimbursable", typeId: "other-expense", name: "Non Reimbursable" },
+]
+
+const subcategories: Subcategory[] = [
+  ...subs("mutual-fund", [
+    ["mf-sip", "Mutual Fund SIP"],
+    ["mf-lumpsum", "Mutual Fund Lumpsum"],
+  ]),
+  ...subs("us-stocks", [
+    ["us-sip", "US Stocks SIP"],
+    ["us-lumpsum", "US Stocks Lumpsum"],
+  ]),
+  ...subs("inter-account", [
+    ["bank-bank", "Bank ⇄ Bank"],
+    ["bank-wallet", "Bank ⇄ Wallet"],
+    ["bank-card", "Bank ⇄ Credit Card"],
+  ]),
+  ...subs("app-wallet", [
+    ["bank-app-wallet", "Bank ⇄ App Wallet"],
+    ["wallet-app-wallet", "Wallet ⇄ App Wallet"],
+    ["card-app-wallet", "Credit Card ⇄ App Wallet"],
+  ]),
+  ...subs("housing", [
+    ["rent", "Rent"],
+    ["water", "Water"],
+    ["laundry", "Laundry"],
+    ["toiletries", "Toiletries"],
+  ]),
+  ...subs("food", [
+    ["protein-essentials", "Protein Essentials"],
+    ["online-order", "Online Order"],
+    ["fruits", "Fruits"],
+    ["quick-commerce", "Quick Commerce"],
+    ["food-other", "Other"],
+  ]),
+  ...subs("health", [
+    ["medicines", "Medicines"],
+    ["supplements", "Supplements"],
+    ["gym", "Gym"],
+    ["lab-test", "Lab Test"],
+    ["health-insurance", "Insurance"],
+  ]),
+  ...subs("subscriptions", [
+    ["ai-subscription", "AI Subscription"],
+    ["recharges", "Recharges"],
+    ["storage", "Storage"],
+    ["subscription-other", "Others"],
+  ]),
+  ...subs("entertainment", [
+    ["cinema", "Cinema"],
+    ["sports", "Sports"],
+  ]),
+  ...subs("travel", [
+    ["flight", "Flight"],
+    ["bus", "Bus"],
+    ["cab", "Cab"],
+    ["auto", "Auto"],
+  ]),
+  ...subs("vehicle", [
+    ["vehicle-insurance", "Insurance"],
+    ["fuel", "Fuel"],
+    ["vehicle-accessories", "Accessories"],
+  ]),
+  ...subs("shopping", [
+    ["clothes", "Clothes"],
+    ["footwear", "Footwear"],
+    ["electronics", "Electronics"],
+    ["personal-care", "Personal Care"],
+    ["home-kitchen", "Home & Kitchen"],
+    ["sports-gear", "Sports Gear"],
+    ["shopping-other", "Others"],
+  ]),
+  ...subs("non-reimbursable", [["gifts", "Gifts"]]),
+]
+
+/** Generic starter configuration. Personal names (banks, cards, people) belong only in your private data. */
+export function defaultConfig(): AppConfig {
+  return {
+    version: 1,
+    currency: "INR",
+    types: [
+      { id: "investment", name: "Investment", kind: "investment" },
+      { id: "transfer", name: "Transfer", kind: "transfer" },
+      { id: "expense", name: "Expense", kind: "expense" },
+      { id: "other-expense", name: "Other Expenses", kind: "expense" },
+    ],
+    categories: structuredClone(categories),
+    subcategories: structuredClone(subcategories),
+    sources: [
+      { id: "bank-1", name: "Bank Account 1", kind: "bank" },
+      { id: "bank-2", name: "Bank Account 2", kind: "bank" },
+      { id: "wallet-1", name: "Wallet", kind: "wallet" },
+      { id: "card-1", name: "Credit Card", kind: "credit_card" },
+      { id: "cash", name: "Cash", kind: "cash" },
+      { id: "app-wallet-1", name: "App Wallet", kind: "app_wallet" },
+    ],
+    tags: named([
+      ["planned", "Planned"],
+      ["impulse", "Impulse"],
+      ["necessary", "Necessary"],
+      ["luxury", "Luxury"],
+      ["work", "Work"],
+      ["online", "Online"],
+      ["offline", "Offline"],
+    ]),
+    locations: [],
+    people: [],
+  }
+}
+
+export const emptyMerchants = (): MerchantsFile => ({ version: 1, merchants: [] })
+export const emptyBudgets = (): BudgetsFile => ({ version: 1, budgets: [] })
