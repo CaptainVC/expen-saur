@@ -55,11 +55,8 @@ export type MerchantAvatarProps = {
 
 export function MerchantAvatar({ merchantId, name, src, lookup, size = "md", kind, refund, className }: MerchantAvatarProps) {
   const resolvedSrc = src !== undefined ? src : merchantId ? lookup?.merchantIcons.get(merchantId) : undefined
-  const [broken, setBroken] = React.useState(false)
-
-  React.useEffect(() => {
-    setBroken(false)
-  }, [resolvedSrc])
+  const [brokenSrc, setBrokenSrc] = React.useState<string | null>(null)
+  const broken = !!resolvedSrc && brokenSrc === resolvedSrc
 
   const spec = SIZES[size]
   const label = name ?? (merchantId ? lookup?.merchants.get(merchantId)?.name : undefined) ?? ""
@@ -75,7 +72,7 @@ export function MerchantAvatar({ merchantId, name, src, lookup, size = "md", kin
           className
         )}
       >
-        <img src={resolvedSrc} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} className="h-full w-full object-contain" />
+        <img src={resolvedSrc} alt="" loading="lazy" decoding="async" onError={() => setBrokenSrc(resolvedSrc)} className="h-full w-full object-contain" />
       </span>
     )
   }
