@@ -7,6 +7,7 @@ export type Lookup = {
   reimbursementSubcategories: Map<string, ReimbursementSubcategory>
   sources: Map<string, PaymentSource>
   merchants: Map<string, Merchant>
+  merchantIcons: Map<string, string>
   tags: Map<string, string>
   locations: Map<string, string>
   people: Map<string, string>
@@ -15,7 +16,7 @@ export type Lookup = {
 const byId = <T extends { id: string }>(items: T[]) => new Map(items.map((i) => [i.id, i]))
 const names = (items: { id: string; name: string }[]) => new Map(items.map((i) => [i.id, i.name]))
 
-export function buildLookup(config: AppConfig, merchants: Merchant[]): Lookup {
+export function buildLookup(config: AppConfig, merchants: Merchant[], merchantIcons?: Record<string, string>): Lookup {
   return {
     types: byId(config.types),
     categories: byId(config.categories),
@@ -23,6 +24,7 @@ export function buildLookup(config: AppConfig, merchants: Merchant[]): Lookup {
     reimbursementSubcategories: byId(config.reimbursementSubcategories ?? []),
     sources: byId(config.sources),
     merchants: byId(merchants),
+    merchantIcons: new Map(Object.entries(merchantIcons ?? {})),
     tags: names(config.tags),
     locations: names(config.locations),
     people: names(config.people),

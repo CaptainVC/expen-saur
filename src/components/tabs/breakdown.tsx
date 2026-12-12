@@ -18,6 +18,7 @@ import {
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ReferenceLine, XAxis, YAxis } from "recharts"
 
 import { EmptyState, Kpi, Money, TextInput, type RangeState } from "@/components/common"
+import { MerchantAvatar } from "@/components/merchant-avatar"
 import { MultiSelectFilter, type MultiSelectOption } from "@/components/multi-select-filter"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -287,6 +288,7 @@ export function BreakdownView({ range }: { range: RangeState }) {
         label: m.name,
         hint: m.categoryId ? categoryName(m.categoryId, lookup) : undefined,
         searchText: m.aliases?.join(" "),
+        icon: <MerchantAvatar merchantId={m.id} name={m.name} lookup={lookup} size="xs" />,
       }))
     return [{ id: NO_MERCHANT, label: "No merchant", italic: true }, ...list]
   }, [merchants, filters.merchantIds, lookup])
@@ -875,6 +877,9 @@ export function BreakdownView({ range }: { range: RangeState }) {
                       >
                         <span className="flex min-w-0 items-center gap-2">
                           <span className="size-2.5 shrink-0 rounded-full" style={{ background: d.color }} />
+                          {donutMode === "merchants" && d.key !== "__rest__" && d.key !== NO_MERCHANT && (
+                            <MerchantAvatar merchantId={d.key} name={d.name} lookup={lookup} size="xs" />
+                          )}
                           <span className="truncate font-medium">{d.name}</span>
                           <span className="text-muted-foreground">×{d.count}</span>
                         </span>
@@ -1185,9 +1190,10 @@ export function BreakdownView({ range }: { range: RangeState }) {
                       key={t.id}
                       type="button"
                       onClick={() => drillToTxns({ category: t.categoryId, merchant: t.merchantId })}
-                      className="flex items-center justify-between gap-2 py-2 text-left hover:bg-muted/40"
+                      className="flex items-center justify-between gap-2.5 py-2 text-left hover:bg-muted/40"
                     >
-                      <div className="min-w-0">
+                      <MerchantAvatar merchantId={t.merchantId} name={txnTitle(t, lookup)} lookup={lookup} size="sm" />
+                      <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-medium">{txnTitle(t, lookup)}</div>
                         <div className="truncate text-xs text-muted-foreground">
                           {formatDay(t.date)} · {categoryName(t.categoryId, lookup)}

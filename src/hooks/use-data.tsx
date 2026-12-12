@@ -10,7 +10,7 @@ import { LocalBackend } from "@/lib/storage/local"
 import { loadBackendChoice, loadGitHubSettings, saveBackendChoice, type GitHubSettings } from "@/lib/storage/settings"
 import { DataStore } from "@/lib/storage/store"
 import { buildLookup, type Lookup } from "@/lib/taxonomy"
-import type { AppConfig, Budget, Merchant, MonthFile, Transaction } from "@/lib/types"
+import type { AppConfig, Budget, Merchant, MerchantIconsFile, MonthFile, Transaction } from "@/lib/types"
 
 export type Connection =
   | { status: "connecting" }
@@ -132,6 +132,7 @@ export type AppData = {
   store: DataStore
   config: AppConfig
   merchants: Merchant[]
+  merchantIcons: Record<string, string>
   budgets: Budget[]
   lookup: Lookup
   saving: boolean
@@ -144,8 +145,9 @@ export function useAppData(): AppData {
     void snap
     const config = store.get<AppConfig>(PATHS.config)!
     const merchants = store.get<{ merchants: Merchant[] }>(PATHS.merchants)?.merchants ?? []
+    const merchantIcons = store.get<MerchantIconsFile>(PATHS.merchantIcons)?.icons ?? {}
     const budgets = store.get<{ budgets: Budget[] }>(PATHS.budgets)?.budgets ?? []
-    return { store, config, merchants, budgets, lookup: buildLookup(config, merchants), saving: store.saving }
+    return { store, config, merchants, merchantIcons, budgets, lookup: buildLookup(config, merchants, merchantIcons), saving: store.saving }
   }, [store, snap])
 }
 

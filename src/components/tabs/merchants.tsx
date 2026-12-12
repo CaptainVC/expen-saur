@@ -1,7 +1,8 @@
 import * as React from "react"
-import { ArchiveIcon, ListIcon, PencilIcon, PlusIcon, SearchIcon } from "lucide-react"
+import { ArchiveIcon, ImagePlusIcon, ListIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from "lucide-react"
 
 import { ConfirmButton, EmptyState, FormField, NativeSelect, SectionHeader, Sheet, TextInput } from "@/components/common"
+import { MerchantAvatar, resizeImageToDataUri } from "@/components/merchant-avatar"
 import { SourceOptions } from "@/components/transaction-form"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -13,7 +14,7 @@ import { presetRange } from "@/lib/dates"
 import { formatDay, formatMoney } from "@/lib/format"
 import { slugId } from "@/lib/ids"
 import { merchantStats } from "@/lib/merchants"
-import { updateMerchants } from "@/lib/storage/actions"
+import { setMerchantIcon, updateMerchants } from "@/lib/storage/actions"
 import { activeItems, categoryName, subcategoriesFor, subcategoryName } from "@/lib/taxonomy"
 import type { Merchant } from "@/lib/types"
 
@@ -24,10 +25,28 @@ function MerchantForm(props: MerchantFormProps) {
 }
 
 function MerchantFormBody({ open, onClose, initial, usage }: MerchantFormProps) {
-  const { store, config, merchants } = useAppData()
+  const { store, config, merchants, merchantIcons } = useAppData()
   const [m, setM] = React.useState<Merchant>(() => initial ?? { id: "", name: "" })
   const [aliases, setAliases] = React.useState(initial?.aliases?.join(", ") ?? "")
+  const initialIcon = initial ? (merchantIcons[initial.id] ?? null) : null
+  const [iconDraft, setIconDraft] = React.useState<string | null>(initialIcon)
+  const [iconDirty, setIconDirty] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
+  const fileRef = React.useRef<HTMLInputElement>(null)
+
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ""
+    if (!file) return
+    try {
+      const dataUri = await resizeImageToDataUri(file, 64)
+      setIconDraft(dataUri)
+      setIconDirty(true)
+      setError(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load image")
+    }
+  }
 
   const save = () => {
     const name = m.name.trim()
@@ -43,6 +62,7 @@ function MerchantFormBody({ open, onClose, initial, usage }: MerchantFormProps) 
     for (const k of ["categoryId", "subcategoryId", "sourceId", "notes"] as const) if (!next[k]) delete next[k]
     if (!next.archived) delete next.archived
     void updateMerchants(store, (f) => ({ ...f, merchants: initial ? f.merchants.map((x) => (x.id === next.id ? next : x)) : [...f.merchants, next] }), `${initial ? "update" : "add"} ${name}`).catch(() => {})
+    if (iconDirty) void setMerchantIcon(store, next.id, iconDraft, name).catch(() => {})
     onClose()
   }
 
@@ -60,6 +80,7 @@ function MerchantFormBody({ open, onClose, initial, usage }: MerchantFormProps) 
               className="mr-auto"
               onConfirm={() => {
                 void updateMerchants(store, (f) => ({ ...f, merchants: f.merchants.filter((x) => x.id !== initial.id) }), `delete ${initial.name}`).catch(() => {})
+                if (merchantIcons[initial.id]) void setMerchantIcon(store, initial.id, null, initial.name).catch(() => {})
                 onClose()
               }}
             >
@@ -71,6 +92,30 @@ function MerchantFormBody({ open, onClose, initial, usage }: MerchantFormProps) 
       }
     >
       <div className="grid gap-4">
+        <FormField label="Logo" hint="Stored privately in merchant-icons.json (resized to 64×64 PNG).">
+          <div className="flex items-center gap-3">
+            <MerchantAvatar merchantId={initial?.id} name={m.name || "?"} src={iconDraft} size="lg" />
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
+                <ImagePlusIcon className="size-3.5" /> {iconDraft ? "Change logo" : "Upload logo"}
+              </Button>
+              {iconDraft && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setIconDraft(null)
+                    setIconDirty(true)
+                  }}
+                >
+                  <Trash2Icon className="size-3.5" /> Remove
+                </Button>
+              )}
+            </div>
+          </div>
+        </FormField>
         <FormField label="Name">
           <TextInput value={m.name} onChange={(e) => setM({ ...m, name: e.target.value })} />
         </FormField>
@@ -198,6 +243,7 @@ function MerchantList() {
               const st = stats.get(m.id)
               return (
                 <div key={m.id} className="flex items-center gap-3 py-2.5">
+                  <MerchantAvatar merchantId={m.id} name={m.name} lookup={lookup} size="md" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 font-medium">
                       <span className="truncate">{m.name}</span>

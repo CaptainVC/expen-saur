@@ -12,6 +12,8 @@ export type MultiSelectOption = {
   hint?: string
   /** Extra searchable text (e.g. merchant aliases). */
   searchText?: string
+  /** Optional leading icon/avatar. */
+  icon?: React.ReactNode
   italic?: boolean
 }
 
@@ -181,6 +183,7 @@ export function MultiSelectFilter({
                     <span className={cn("flex size-4 shrink-0 items-center justify-center rounded border", checked ? "border-primary bg-primary text-primary-foreground" : "border-input")}>
                       {checked && <CheckIcon className="size-3" />}
                     </span>
+                    {o.icon}
                     <span className={cn("flex-1 truncate", o.italic && "italic")}>{o.label}</span>
                     {o.hint && <span className="truncate text-xs text-muted-foreground">{o.hint}</span>}
                   </button>

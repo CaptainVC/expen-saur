@@ -1,8 +1,9 @@
 import * as React from "react"
 import { cn } from "cn"
-import { CheckIcon, ChevronDownIcon, StoreIcon, XIcon } from "lucide-react"
+import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react"
 
 import { ConfirmButton, FormField, NativeSelect, Sheet, TextInput } from "@/components/common"
+import { MerchantAvatar } from "@/components/merchant-avatar"
 import { Button } from "@/components/ui/button"
 import { useAppData } from "@/hooks/use-data"
 import { isYmd, todayYmd } from "@/lib/dates"
@@ -250,6 +251,11 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
             </span>
           ) : undefined}>
             <div className="relative">
+              {d.merchantId && (
+                <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2">
+                  <MerchantAvatar merchantId={d.merchantId} lookup={lookup} size="xs" />
+                </span>
+              )}
               <TextInput
                 ref={merchantInputRef}
                 role="combobox"
@@ -257,7 +263,7 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
                 aria-autocomplete="list"
                 placeholder="Select or search a merchant"
                 autoComplete="off"
-                className="pr-14"
+                className={cn("pr-14", d.merchantId && "pl-8.5")}
                 value={d.merchantText}
                 onFocus={() => {
                   setSuggestOpen(true)
@@ -347,7 +353,7 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
                           onMouseEnter={() => setActiveIdx(idx)}
                           onClick={() => applyMerchant(m)}
                         >
-                          <StoreIcon className="size-4 shrink-0 text-muted-foreground" />
+                          <MerchantAvatar merchantId={m.id} name={m.name} lookup={lookup} size="xs" />
                           <span className="flex-1 truncate">{m.name}</span>
                           {m.categoryId && <span className="truncate text-xs text-muted-foreground">{lookup.categories.get(m.categoryId)?.name}</span>}
                           {m.id === d.merchantId && <CheckIcon className="size-3.5 shrink-0 text-primary" />}

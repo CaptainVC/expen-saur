@@ -4,6 +4,7 @@ import { ArrowLeftRightIcon, CalendarIcon, HandCoinsIcon, PiggyBankIcon, Receipt
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts"
 
 import { defaultRangeState, Kpi, Money, ProgressBar, RangePicker, SubTabs, type RangeState } from "@/components/common"
+import { MerchantAvatar } from "@/components/merchant-avatar"
 import { BreakdownView } from "@/components/tabs/breakdown"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -37,7 +38,21 @@ const Tip = ({ active, payload, label, labelFormat }: { active?: boolean; payloa
   ) : null
 
 /** Ranked bars; each row links to the matching transactions. */
-function BarList({ groups, label, total, onSelect, limit = 8 }: { groups: Group[]; label: (key: string) => string; total: number; onSelect?: (key: string) => void; limit?: number }) {
+function BarList({
+  groups,
+  label,
+  total,
+  onSelect,
+  renderLeading,
+  limit = 8,
+}: {
+  groups: Group[]
+  label: (key: string) => string
+  total: number
+  onSelect?: (key: string) => void
+  renderLeading?: (key: string) => React.ReactNode
+  limit?: number
+}) {
   const [all, setAll] = React.useState(false)
   const shown = all ? groups : groups.slice(0, limit)
   if (!groups.length) return <p className="py-6 text-center text-sm text-muted-foreground">No spending in this period.</p>
@@ -45,9 +60,9 @@ function BarList({ groups, label, total, onSelect, limit = 8 }: { groups: Group[
     <div className="flex flex-col gap-2.5">
       {shown.map((g, i) => (
         <button key={g.key} className="flex flex-col gap-1 rounded-md text-left hover:opacity-80" onClick={() => onSelect?.(g.key)}>
-          <div className="flex items-baseline justify-between gap-2 text-sm">
+          <div className="flex items-center justify-between gap-2 text-sm">
             <span className="flex min-w-0 items-center gap-2">
-              <span className="size-2 shrink-0 rounded-full" style={{ background: PALETTE[i % PALETTE.length] }} />
+              {renderLeading ? renderLeading(g.key) : <span className="size-2 shrink-0 rounded-full" style={{ background: PALETTE[i % PALETTE.length] }} />}
               <span className="truncate">{label(g.key)}</span>
               <span className="shrink-0 text-xs text-muted-foreground">×{g.count}</span>
             </span>
@@ -200,7 +215,13 @@ function Overview({ range }: { range: RangeState }) {
             <CardTitle>Top merchants</CardTitle>
           </CardHeader>
           <CardContent>
-            <BarList groups={byMerchant} total={s.netSpent} label={(k) => lookup.merchants.get(k)?.name ?? k} onSelect={(k) => toTxns({ merchant: k })} />
+            <BarList
+              groups={byMerchant}
+              total={s.netSpent}
+              label={(k) => lookup.merchants.get(k)?.name ?? k}
+              renderLeading={(k) => <MerchantAvatar merchantId={k} lookup={lookup} size="xs" />}
+              onSelect={(k) => toTxns({ merchant: k })}
+            />
           </CardContent>
         </Card>
         <Card>

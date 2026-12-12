@@ -1,7 +1,7 @@
 import { monthOf } from "../dates"
 import { defaultConfig, emptyBudgets, emptyMerchants } from "../defaults"
 import { formatMoney } from "../format"
-import type { AppConfig, BudgetsFile, MerchantsFile, MonthFile, Transaction } from "../types"
+import type { AppConfig, BudgetsFile, MerchantIconsFile, MerchantsFile, MonthFile, Transaction } from "../types"
 import { PATHS } from "./backend"
 import type { DataStore } from "./store"
 
@@ -34,6 +34,18 @@ export const updateConfig = (store: DataStore, fn: (c: AppConfig) => AppConfig, 
 export const updateMerchants = (store: DataStore, fn: (m: MerchantsFile) => MerchantsFile, message: string) =>
   store.mutate(PATHS.merchants, fn, `Merchants: ${message}`)
 
+export const setMerchantIcon = (store: DataStore, merchantId: string, dataUri: string | null, merchantName: string) =>
+  store.mutate<MerchantIconsFile>(
+    PATHS.merchantIcons,
+    (f) => {
+      const icons = { ...(f?.icons ?? {}) }
+      if (dataUri) icons[merchantId] = dataUri
+      else delete icons[merchantId]
+      return { version: 1, icons }
+    },
+    `Merchant icon: ${dataUri ? "set" : "remove"} ${merchantName}`
+  )
+
 export const updateBudgets = (store: DataStore, fn: (b: BudgetsFile) => BudgetsFile, message: string) =>
   store.mutate(PATHS.budgets, fn, `Budgets: ${message}`)
 
@@ -55,6 +67,7 @@ export async function exportAll(store: DataStore) {
     exportedAt: new Date().toISOString(),
     config: store.get<AppConfig>(PATHS.config),
     merchants: store.get<MerchantsFile>(PATHS.merchants),
+    merchantIcons: store.get<MerchantIconsFile>(PATHS.merchantIcons),
     budgets: store.get<BudgetsFile>(PATHS.budgets),
     months: Object.fromEntries(months.map((m) => [m, store.get<MonthFile>(PATHS.month(m))])),
   }
