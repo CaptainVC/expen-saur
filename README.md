@@ -64,4 +64,8 @@ npm test && npm run lint && npm run build
 - `npm run migrate:hisab-kitab -- --refs <hisab-kitab refs folder>` imports merchants (with aliases and mapped categories), places and people from the old hisab-kitab reference files into `data/`.
 - `EXPENSAUR_DATA_DIR=/path` points the dev server and scripts at another data folder.
 
+## Workflow
+
+`main` is protected: no direct pushes. Changes go through a pull request with a description, and the `build` check (lint, tests, build) must pass before it can be merged. Merging to `main` deploys to GitHub Pages.
+
 Stack: React 19, TypeScript, Vite, Tailwind CSS 4, shadcn-style UI on `@ui-sdk/react`, Recharts and Vitest.
