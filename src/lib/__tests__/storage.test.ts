@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest"
 
 import { safeDataPath } from "../../../vite-plugins/local-data"
 import { defaultConfig } from "../defaults"
-import { saveTransaction } from "../storage/actions"
+import { saveTransaction, setMerchantIcon } from "../storage/actions"
 import { ConflictError, PATHS } from "../storage/backend"
 import { decryptString, encryptString } from "../storage/crypto"
 import { DemoBackend } from "../storage/demo"
 import { base64ToUtf8, utf8ToBase64 } from "../storage/github"
 import { DataStore } from "../storage/store"
-import type { MonthFile, Transaction } from "../types"
+import { buildLookup } from "../taxonomy"
+import type { MerchantIconsFile, MonthFile, Transaction } from "../types"
 
 const t = (id: string, date: string): Transaction => ({ id, date, amount: 10, typeId: "expense", categoryId: "food", sourceId: "bank-1", createdAt: "", updatedAt: "" })
 
@@ -52,6 +53,22 @@ describe("DataStore", () => {
     await expect(saveTransaction(store, t("x", "2026-12-01"))).rejects.toThrow()
     expect(store.get<MonthFile>(PATHS.month("2026-12"))).toBeUndefined()
     expect(store.error?.message).toMatch(/changed elsewhere/)
+  })
+
+  it("loads, sets, and removes merchant icons cleanly even when merchant-icons.json starts absent", async () => {
+    const { backend, store } = await setup()
+    expect(store.get<MerchantIconsFile>(PATHS.merchantIcons)?.icons).toEqual({})
+
+    const uri = "data:image/png;base64,iVBORw0KGgo="
+    await setMerchantIcon(store, "acme", uri, "Acme")
+    expect(store.get<MerchantIconsFile>(PATHS.merchantIcons)?.icons).toEqual({ acme: uri })
+    expect((await backend.read<MerchantIconsFile>(PATHS.merchantIcons))!.data.icons).toEqual({ acme: uri })
+
+    const lookup = buildLookup(defaultConfig(), [], store.get<MerchantIconsFile>(PATHS.merchantIcons)?.icons)
+    expect(lookup.merchantIcons.get("acme")).toBe(uri)
+
+    await setMerchantIcon(store, "acme", null, "Acme")
+    expect(store.get<MerchantIconsFile>(PATHS.merchantIcons)?.icons).toEqual({})
   })
 })
 

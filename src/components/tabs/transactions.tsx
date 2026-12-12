@@ -3,6 +3,7 @@ import { cn } from "cn"
 import { ArrowRightIcon, CheckIcon, ChevronDownIcon, CopyIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react"
 
 import { defaultRangeState, EmptyState, Money, NativeSelect, RangePicker, SubTabs, TextInput, type RangeState } from "@/components/common"
+import { MerchantAvatar } from "@/components/merchant-avatar"
 import { useTxnEditor } from "@/components/txn-editor"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -38,6 +39,14 @@ export function TransactionRow({ t, lookup, onClick, onDuplicate }: { t: Transac
   return (
     <div className="group flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-muted/60">
       <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={onClick}>
+        <MerchantAvatar
+          merchantId={t.merchantId}
+          name={txnTitle(t, lookup)}
+          lookup={lookup}
+          kind={kind}
+          refund={refund}
+          size="md"
+        />
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium">{txnTitle(t, lookup)}</div>
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
@@ -271,6 +280,7 @@ function MerchantMultiSelect({ merchants, selected, onChange, lookup }: { mercha
                   <span className={cn("flex size-4 shrink-0 items-center justify-center rounded border", checked ? "border-primary bg-primary text-primary-foreground" : "border-input")}>
                     {checked && <CheckIcon className="size-3" />}
                   </span>
+                  <MerchantAvatar merchantId={m.id} name={m.name} lookup={lookup} size="xs" />
                   <span className="flex-1 truncate">{m.name}</span>
                   {m.categoryId && <span className="truncate text-xs text-muted-foreground">{lookup.categories.get(m.categoryId)?.name}</span>}
                 </button>

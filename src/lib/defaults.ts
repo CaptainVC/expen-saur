@@ -1,4 +1,4 @@
-import type { AppConfig, BudgetsFile, Category, MerchantsFile, NamedItem, ReimbursementSubcategory, Subcategory } from "./types"
+import type { AppConfig, BudgetsFile, Category, MerchantIconsFile, MerchantsFile, NamedItem, ReimbursementSubcategory, Subcategory } from "./types"
 
 const subs = (categoryId: string, items: [string, string][]): Subcategory[] =>
   items.map(([id, name]) => ({ id, categoryId, name }))
@@ -153,4 +153,5 @@ export function defaultConfig(): AppConfig {
 }
 
 export const emptyMerchants = (): MerchantsFile => ({ version: 1, merchants: [] })
+export const emptyMerchantIcons = (): MerchantIconsFile => ({ version: 1, icons: {} })
 export const emptyBudgets = (): BudgetsFile => ({ version: 1, budgets: [] })

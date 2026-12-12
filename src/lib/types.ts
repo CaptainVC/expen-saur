@@ -96,6 +96,9 @@ export type Merchant = {
 
 export type MerchantsFile = { version: 1; merchants: Merchant[] }
 
+/** Merchant logos/favicons stored as compact data URIs, keyed by merchant ID. */
+export type MerchantIconsFile = { version: 1; icons: Record<string, string> }
+
 export type Transaction = {
   id: string
   /** YYYY-MM-DD */

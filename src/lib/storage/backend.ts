@@ -58,6 +58,7 @@ export async function updateDoc<T>(
 export const PATHS = {
   config: "config.json",
   merchants: "merchants.json",
+  merchantIcons: "merchant-icons.json",
   budgets: "budgets.json",
   monthsDir: "transactions",
   month: (ym: string) => `transactions/${ym}.json`,

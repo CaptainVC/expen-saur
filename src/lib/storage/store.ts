@@ -1,5 +1,5 @@
-import { defaultConfig, emptyBudgets, emptyMerchants } from "../defaults"
-import type { AppConfig, BudgetsFile, MerchantsFile, MonthFile } from "../types"
+import { defaultConfig, emptyBudgets, emptyMerchantIcons, emptyMerchants } from "../defaults"
+import type { AppConfig, BudgetsFile, MerchantIconsFile, MerchantsFile, MonthFile } from "../types"
 import { PATHS, updateDoc, type StorageBackend, type Versioned } from "./backend"
 
 type Mutation = { id: number; apply: (doc: unknown) => unknown }
@@ -18,6 +18,7 @@ export const emptyMonth = (month: string): MonthFile => ({ version: 1, month, tr
 export function emptyFor(path: string): () => unknown {
   if (path === PATHS.config) return defaultConfig
   if (path === PATHS.merchants) return emptyMerchants
+  if (path === PATHS.merchantIcons) return emptyMerchantIcons
   if (path === PATHS.budgets) return emptyBudgets
   const m = /^transactions\/(\d{4}-\d{2})\.json$/.exec(path)
   if (m) return () => emptyMonth(m[1])
@@ -59,16 +60,18 @@ export class DataStore {
     return this.inflight > 0
   }
 
-  /** Loads config/merchants/budgets and the month index. Returns false when config.json is missing. */
+  /** Loads config/merchants/merchant-icons/budgets and the month index. Returns false when config.json is missing. */
   async init(): Promise<boolean> {
-    const [config, merchants, budgets, months] = await Promise.all([
+    const [config, merchants, merchantIcons, budgets, months] = await Promise.all([
       this.backend.read<AppConfig>(PATHS.config),
       this.backend.read<MerchantsFile>(PATHS.merchants),
+      this.backend.read<MerchantIconsFile>(PATHS.merchantIcons),
       this.backend.read<BudgetsFile>(PATHS.budgets),
       this.backend.list(PATHS.monthsDir),
     ])
     this.setBase(PATHS.config, config)
     this.setBase(PATHS.merchants, merchants ?? { data: emptyMerchants(), version: null })
+    this.setBase(PATHS.merchantIcons, merchantIcons ?? { data: emptyMerchantIcons(), version: null })
     this.setBase(PATHS.budgets, budgets ?? { data: emptyBudgets(), version: null })
     this.availableMonths = new Set(months.map((n) => n.replace(/\.json$/, "")).filter((m) => /^\d{4}-\d{2}$/.test(m)))
     this.emit()
