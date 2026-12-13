@@ -1,0 +1,413 @@
+import { describe, expect, it } from "vitest"
+
+import { defaultConfig } from "../defaults"
+import { buildLookup } from "../taxonomy"
+import {
+  computeDimensionTrends,
+  computeTrendsAnalysis,
+  scopeTransactions,
+} from "../trends"
+import type { Budget, Merchant, Transaction } from "../types"
+
+const merchants: Merchant[] = [
+  {
+    id: "gym-pro",
+    name: "Gym Pro",
+    categoryId: "health",
+    subcategoryId: "gym",
+  },
+  {
+    id: "foodhub",
+    name: "FoodHub",
+    categoryId: "food",
+    subcategoryId: "online-order",
+  },
+  {
+    id: "ai-sub",
+    name: "AI Sub",
+    categoryId: "subscriptions",
+    subcategoryId: "ai-subscription",
+  },
+]
+
+const lookup = buildLookup(defaultConfig(), merchants)
+
+let seq = 0
+const txn = (p: Partial<Transaction>): Transaction => ({
+  id: `tr-${++seq}`,
+  date: "2026-10-05",
+  amount: 100,
+  typeId: "expense",
+  categoryId: "food",
+  sourceId: "bank-1",
+  createdAt: "",
+  updatedAt: "",
+  ...p,
+})
+
+describe("trends analytics", () => {
+  const now = new Date("2026-12-10T12:00:00Z")
+  const range = { from: "2026-09", to: "2026-12" }
+
+  const txns: Transaction[] = [
+    // September 2026: 10000 rent + 2000 food + 1500 gym = 13500; income 60000; invest 15000
+    txn({
+      date: "2026-09-01",
+      amount: 10000,
+      categoryId: "housing",
+      subcategoryId: "rent",
+    }),
+    txn({
+      date: "2026-09-03",
+      amount: 1500,
+      categoryId: "health",
+      subcategoryId: "gym",
+      merchantId: "gym-pro",
+    }),
+    txn({
+      date: "2026-09-05",
+      amount: 2000,
+      categoryId: "food",
+      subcategoryId: "online-order",
+      merchantId: "foodhub",
+      tags: ["online"],
+    }),
+    txn({
+      date: "2026-09-25",
+      amount: 60000,
+      typeId: "income",
+      categoryId: "salary",
+    }),
+    txn({
+      date: "2026-09-10",
+      amount: 15000,
+      typeId: "investment",
+      categoryId: "mutual-fund",
+    }),
+
+    // October 2026: 10000 rent + 1500 gym + 4000 shopping - 1000 refund + 1000 food = 15500
+    txn({
+      date: "2026-10-01",
+      amount: 10000,
+      categoryId: "housing",
+      subcategoryId: "rent",
+    }),
+    txn({
+      date: "2026-10-04",
+      amount: 1500,
+      categoryId: "health",
+      subcategoryId: "gym",
+      merchantId: "gym-pro",
+    }),
+    txn({
+      date: "2026-10-08",
+      amount: 4000,
+      categoryId: "shopping",
+      subcategoryId: "clothes",
+      locationId: "mumbai",
+    }),
+    txn({
+      date: "2026-10-12",
+      amount: 1000,
+      categoryId: "shopping",
+      subcategoryId: "clothes",
+      refund: true,
+    }),
+    txn({
+      date: "2026-10-15",
+      amount: 1000,
+      categoryId: "food",
+      subcategoryId: "online-order",
+      merchantId: "foodhub",
+    }),
+    txn({
+      date: "2026-10-25",
+      amount: 60000,
+      typeId: "income",
+      categoryId: "salary",
+    }),
+    txn({
+      date: "2026-10-10",
+      amount: 15000,
+      typeId: "investment",
+      categoryId: "mutual-fund",
+    }),
+
+    // November 2026: 11000 rent (hiked +1000!) + 1500 gym + 500 food + 6000 travel = 19000
+    txn({
+      date: "2026-11-01",
+      amount: 11000,
+      categoryId: "housing",
+      subcategoryId: "rent",
+    }),
+    txn({
+      date: "2026-11-04",
+      amount: 1500,
+      categoryId: "health",
+      subcategoryId: "gym",
+      merchantId: "gym-pro",
+    }),
+    txn({
+      date: "2026-11-06",
+      amount: 500,
+      categoryId: "food",
+      subcategoryId: "online-order",
+      merchantId: "foodhub",
+    }),
+    txn({
+      date: "2026-11-20",
+      amount: 6000,
+      categoryId: "travel",
+      subcategoryId: "flight",
+      locationId: "goa",
+    }),
+    txn({
+      date: "2026-11-25",
+      amount: 65000,
+      typeId: "income",
+      categoryId: "salary",
+    }),
+    txn({
+      date: "2026-11-10",
+      amount: 20000,
+      typeId: "investment",
+      categoryId: "mutual-fund",
+    }),
+
+    // December 2026 (MTD day 10 of 31): 11000 rent + 1500 gym = 12500
+    txn({
+      date: "2026-12-01",
+      amount: 11000,
+      categoryId: "housing",
+      subcategoryId: "rent",
+    }),
+    txn({
+      date: "2026-12-04",
+      amount: 1500,
+      categoryId: "health",
+      subcategoryId: "gym",
+      merchantId: "gym-pro",
+    }),
+  ]
+
+  const budgets: Budget[] = [
+    {
+      id: "b-rent",
+      categoryId: "housing",
+      subcategoryId: "rent",
+      amount: 10500,
+    },
+    { id: "b-food", categoryId: "food", amount: 2500 },
+  ]
+
+  it("excludes partial current month from benchmark stats when enabled and computes MTD projections", () => {
+    const res = computeTrendsAnalysis({
+      transactions: txns,
+      budgets,
+      range,
+      lookup,
+      excludeCurrentPartial: true,
+      now,
+    })
+
+    expect(res.excludingPartial).toBe(true)
+    expect(res.benchmarkMonths.map((m) => m.month)).toEqual([
+      "2026-09",
+      "2026-10",
+      "2026-11",
+    ])
+    // Avg of 13500, 15500, 19000 = 16000; median = 15500
+    expect(res.avgSpend).toBe(16000)
+    expect(res.medianSpend).toBe(15500)
+    expect(res.minMonth?.month).toBe("2026-09")
+    expect(res.maxMonth?.month).toBe("2026-11")
+
+    const dec = res.monthRows.find((r) => r.month === "2026-12")!
+    expect(dec.isCurrent).toBe(true)
+    expect(dec.elapsedDays).toBe(10)
+    expect(dec.totalDays).toBe(31)
+    expect(dec.netSpent).toBe(12500)
+    expect(dec.dailyBurn).toBe(1250)
+    expect(dec.projectedSpend).toBe(38750)
+
+    // Including partial month brings avg down across all 4 months
+    const incl = computeTrendsAnalysis({
+      transactions: txns,
+      budgets,
+      range,
+      lookup,
+      excludeCurrentPartial: false,
+      now,
+    })
+    expect(incl.excludingPartial).toBe(false)
+    expect(incl.benchmarkMonths).toHaveLength(4)
+    expect(incl.avgSpend).toBe(15125)
+  })
+
+  it("computes rolling 3-month average, MoM deltas, and category momentum", () => {
+    const res = computeTrendsAnalysis({
+      transactions: txns,
+      budgets,
+      range,
+      lookup,
+      excludeCurrentPartial: true,
+      now,
+    })
+    const [sep, oct, nov] = res.monthRows
+    expect(sep.rolling3).toBe(13500)
+    expect(sep.momPct).toBeNull()
+    expect(oct.rolling3).toBe(14500)
+    expect(oct.momDelta).toBe(2000)
+    expect(nov.rolling3).toBe(16000)
+    expect(nov.topCategory).toEqual({ categoryId: "housing", amount: 11000 })
+
+    const food = res.categories.find((c) => c.categoryId === "food")!
+    // Food dropped from 2000 -> 1000 -> 500 across completed months
+    expect(food.momentumDelta).toBeLessThan(0)
+    expect(food.subcategories[0].subcategoryId).toBe("online-order")
+    expect(food.topMerchants[0].merchantId).toBe("foodhub")
+  })
+
+  it("detects recurring commitments with drift and tracks current-month presence", () => {
+    const res = computeTrendsAnalysis({
+      transactions: txns,
+      budgets,
+      range,
+      lookup,
+      excludeCurrentPartial: true,
+      now,
+    })
+    const rent = res.recurring.find((r) => r.subcategoryId === "rent")
+    const gym = res.recurring.find((r) => r.merchantId === "gym-pro")
+
+    expect(rent).toBeDefined()
+    expect(rent?.monthsSeen).toBe(4)
+    expect(rent?.seenInCurrentMonth).toBe(true)
+    expect(rent?.typicalAmount).toBe(10500) // median of [10000, 10000, 11000, 11000]
+
+    expect(gym).toBeDefined()
+    expect(gym?.typicalAmount).toBe(1500)
+    expect(gym?.driftAmount).toBe(0)
+  })
+
+  it("builds cumulative MTD pace comparison, daily heatmap streaks, and ticket distribution", () => {
+    const res = computeTrendsAnalysis({
+      transactions: txns,
+      budgets,
+      range,
+      lookup,
+      excludeCurrentPartial: true,
+      now,
+    })
+
+    expect(res.pace.comparison).not.toBeNull()
+    expect(res.pace.comparison?.latestMonth).toBe("2026-12")
+    expect(res.pace.comparison?.cutoffDay).toBe(10)
+    expect(res.pace.comparison?.latestAmount).toBe(12500)
+    // By day 10: Sep=13500, Oct=15500 (refund is day 12, food day 15 -> 10000+1500+4000=15500), Nov=13000 -> avg=14000
+    expect(res.pace.comparison?.typicalAmount).toBe(14000)
+    expect(res.pace.comparison?.diffAmount).toBe(-1500)
+
+    expect(res.heatmap.elapsedDays).toBe(30 + 31 + 30 + 10)
+    expect(res.heatmap.noSpendDays).toBeGreaterThan(0)
+    expect(res.heatmap.longestNoSpendStreak).toBeGreaterThan(0)
+    expect(res.heatmap.maxDay?.date).toBe("2026-11-01")
+
+    expect(res.tickets.buckets.find((b) => b.id === "big")?.count).toBe(5) // 4 rents + 1 flight
+    expect(res.tickets.totalTxns).toBe(13) // 3 Sep + 4 Oct + 4 Nov + 2 Dec (refund excluded)
+  })
+
+  it("computes multi-month budget adherence history and dimension trends", () => {
+    const res = computeTrendsAnalysis({
+      transactions: txns,
+      budgets,
+      range,
+      lookup,
+      excludeCurrentPartial: true,
+      now,
+    })
+    expect(res.budgetHistory).not.toBeNull()
+    expect(res.budgetHistory?.months).toEqual([
+      "2026-09",
+      "2026-10",
+      "2026-11",
+      "2026-12",
+    ])
+    // Total budget = 13000; Sep total = 12000 (ok), Oct = 11000 (ok), Nov = 11500 (ok), Dec = 11000 (ok) -> 4/4
+    expect(res.budgetHistory?.monthsOnTrack).toBe(4)
+
+    const places = computeDimensionTrends(
+      txns,
+      res.months,
+      res.benchmarkMonths,
+      "locations",
+      lookup
+    )
+    expect(places.map((p) => p.key)).toContain("goa")
+    expect(places.map((p) => p.key)).toContain("mumbai")
+  })
+
+  it("scopes personal vs for-others expenses cleanly without dropping non-expense rows in personal mode", () => {
+    const mixed: Transaction[] = [
+      txn({ amount: 500, categoryId: "food" }),
+      txn({
+        amount: 1200,
+        categoryId: "travel",
+        reimbursementKind: "reimbursable",
+      }),
+      txn({ amount: 50000, typeId: "income", categoryId: "salary" }),
+    ]
+    const personal = scopeTransactions(mixed, "personal", lookup)
+    const others = scopeTransactions(mixed, "for-others", lookup)
+    expect(personal).toHaveLength(2)
+    expect(others).toHaveLength(1)
+    expect(others[0].amount).toBe(1200)
+  })
+
+  it("aligns cumulative pace with uncategorized refunds and formats huge category surges cleanly", () => {
+    const refundTxns: Transaction[] = [
+      txn({
+        date: "2026-10-01",
+        amount: 5000,
+        categoryId: "housing",
+        subcategoryId: "rent",
+      }),
+      txn({ date: "2026-10-02", amount: 500, categoryId: "travel" }),
+      txn({ date: "2026-11-01", amount: 1000, categoryId: "travel" }),
+      txn({
+        date: "2026-11-05",
+        amount: 5000,
+        categoryId: "housing",
+        subcategoryId: "rent",
+      }),
+      txn({
+        date: "2026-12-01",
+        amount: 5000,
+        categoryId: "housing",
+        subcategoryId: "rent",
+      }),
+      txn({ date: "2026-12-03", amount: 15000, categoryId: "travel" }),
+      txn({
+        date: "2026-12-05",
+        amount: 1000,
+        typeId: "transfer",
+        categoryId: "refund",
+      }),
+    ]
+    const res = computeTrendsAnalysis({
+      transactions: refundTxns,
+      budgets: [],
+      range: { from: "2026-10", to: "2026-12" },
+      lookup,
+      excludeCurrentPartial: false,
+      now,
+    })
+    const dec = res.monthRows.find((r) => r.month === "2026-12")!
+    expect(dec.netSpent).toBe(19000)
+    expect(res.pace.comparison?.latestAmount).toBe(19000)
+
+    const catUp = res.insights.find((i) => i.id === "cat-up")
+    expect(catUp?.title).toContain("surged")
+    expect(catUp?.title).not.toContain("+1400%")
+  })
+})
