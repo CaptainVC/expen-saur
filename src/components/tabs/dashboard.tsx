@@ -1,11 +1,12 @@
 import * as React from "react"
 import { cn } from "cn"
-import { ArrowLeftRightIcon, CalendarIcon, HandCoinsIcon, PiggyBankIcon, ReceiptIcon, Undo2Icon, WalletIcon } from "lucide-react"
+import { ArrowDownLeftIcon, ArrowLeftRightIcon, CalendarIcon, HandCoinsIcon, PiggyBankIcon, ReceiptIcon, WalletIcon } from "lucide-react"
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts"
 
 import { defaultRangeState, Kpi, Money, ProgressBar, RangePicker, SubTabs, type RangeState } from "@/components/common"
 import { MerchantAvatar } from "@/components/merchant-avatar"
 import { BreakdownView } from "@/components/tabs/breakdown"
+import { CashflowView } from "@/components/tabs/cashflow"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart"
@@ -155,12 +156,18 @@ function Overview({ range }: { range: RangeState }) {
       )}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <Kpi
+          label="Inflow"
+          icon={ArrowDownLeftIcon}
+          value={formatMoney(s.income)}
+          tone={s.income ? "positive" : "muted"}
+          hint={s.income >= 1000 && (s.income - s.netSpent) / s.income >= -2 ? `${formatPercent((s.income - s.netSpent) / s.income)} saved` : undefined}
+        />
         <Kpi label="Spent" icon={ReceiptIcon} value={formatMoney(s.netSpent)} hint={s.refunds ? `after ${formatMoney(s.refunds)} refunds` : `${s.spendCount} expenses`} />
         <Kpi label="Avg per day" icon={CalendarIcon} value={formatMoney(elapsedDays ? s.netSpent / elapsedDays : 0)} hint={`${elapsedDays} days`} />
-        <Kpi label="Invested" icon={PiggyBankIcon} value={formatMoney(s.invested)} />
+        <Kpi label="Invested" icon={PiggyBankIcon} value={formatMoney(s.invested)} hint={s.payrollInvested ? `Bank ${formatCompact(s.bankInvested)} · EPF/NPS ${formatCompact(s.payrollInvested)}` : undefined} />
         <Kpi label="Transfers" icon={ArrowLeftRightIcon} value={formatMoney(s.transferred)} tone="muted" />
-        <Kpi label="Refunds" icon={Undo2Icon} value={formatMoney(s.refunds)} tone={s.refunds ? "positive" : "muted"} />
-        <Kpi label="Awaiting reimbursement" icon={HandCoinsIcon} value={formatMoney(s.pendingReimbursement)} tone={s.pendingReimbursement ? "negative" : "muted"} />
+        <Kpi label="Awaiting reimbursement" icon={HandCoinsIcon} value={formatMoney(s.pendingReimbursement)} tone={s.pendingReimbursement ? "negative" : "muted"} hint={s.refunds ? `${formatMoney(s.refunds)} refunds` : undefined} />
       </div>
 
       {budget && (
@@ -338,12 +345,13 @@ function Trends() {
 export function DashboardTab({ route }: { route: Route }) {
   const navigate = useNavigate()
   const [range, setRange] = usePersistedRange("dashboard-range", defaultRangeState)
-  const sub = route.sub === "trends" || route.sub === "breakdown" ? route.sub : "overview"
+  const sub = route.sub === "cashflow" || route.sub === "trends" || route.sub === "breakdown" ? route.sub : "overview"
   return (
     <div className="flex flex-col gap-4">
       <SubTabs
         tabs={[
           { value: "overview", label: "Overview" },
+          { value: "cashflow", label: "Cashflow" },
           { value: "trends", label: "Trends" },
           { value: "breakdown", label: "Breakdown" },
         ]}
@@ -352,6 +360,7 @@ export function DashboardTab({ route }: { route: Route }) {
       />
       {sub !== "trends" && <RangePicker value={range} onChange={setRange} />}
       {sub === "overview" && <Overview range={range} />}
+      {sub === "cashflow" && <CashflowView range={range} />}
       {sub === "trends" && <Trends />}
       {sub === "breakdown" && <BreakdownView range={range} />}
     </div>

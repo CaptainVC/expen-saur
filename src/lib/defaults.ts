@@ -18,8 +18,15 @@ export const defaultReimbursementSubcategories = (): ReimbursementSubcategory[] 
 ]
 
 const categories: Category[] = [
+  { id: "salary", typeId: "income", name: "Salary" },
+  { id: "dividends", typeId: "income", name: "Dividends & REITs" },
+  { id: "interest", typeId: "income", name: "Interest" },
+  { id: "gifts-deposits", typeId: "income", name: "Gifts & Deposits" },
+  { id: "income-other", typeId: "income", name: "Other Income" },
   { id: "mutual-fund", typeId: "investment", name: "Mutual Fund" },
   { id: "us-stocks", typeId: "investment", name: "US Stocks" },
+  { id: "lic", typeId: "investment", name: "LIC / Endowment" },
+  { id: "retirement", typeId: "investment", name: "Retirement (EPF / NPS)" },
   { id: "inter-account", typeId: "transfer", name: "Inter Account Transfer" },
   { id: "app-wallet", typeId: "transfer", name: "App Wallet Transfer" },
   { id: "pass-through", typeId: "transfer", name: "Pass-through Transfer" },
@@ -45,10 +52,16 @@ const subcategories: Subcategory[] = [
     ["us-sip", "US Stocks SIP"],
     ["us-lumpsum", "US Stocks Lumpsum"],
   ]),
+  ...subs("retirement", [
+    ["epf", "EPF"],
+    ["corporate-nps", "Corporate NPS"],
+    ["nps-voluntary", "NPS (Voluntary)"],
+  ]),
   ...subs("inter-account", [
     ["bank-bank", "Bank ⇄ Bank"],
     ["bank-wallet", "Bank ⇄ Wallet"],
     ["bank-card", "Bank ⇄ Credit Card"],
+    ["cash-bank", "Cash ⇄ Bank"],
   ]),
   ...subs("app-wallet", [
     ["bank-app-wallet", "Bank ⇄ App Wallet"],
@@ -123,6 +136,7 @@ export function defaultConfig(): AppConfig {
     version: 1,
     currency: "INR",
     types: [
+      { id: "income", name: "Income", kind: "income" },
       { id: "investment", name: "Investment", kind: "investment" },
       { id: "transfer", name: "Transfer", kind: "transfer" },
       { id: "expense", name: "Expense", kind: "expense" },

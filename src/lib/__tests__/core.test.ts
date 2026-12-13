@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
 
-import { filterTransactions, monthlySeries, netGroupSum, NO_MERCHANT, summarize } from "../analytics"
+import { accountBalances, filterTransactions, monthlySeries, netGroupSum, NO_MERCHANT, summarize } from "../analytics"
 import { budgetStatuses, budgetTotals } from "../budgets"
 import { defaultConfig } from "../defaults"
 import { findMerchant, suggestMerchants } from "../merchants"
 import { buildLookup } from "../taxonomy"
-import type { Budget, Merchant, Transaction } from "../types"
+import type { Budget, Merchant, PaymentSource, Transaction } from "../types"
 
 const lookup = buildLookup(defaultConfig(), [])
 let n = 0
@@ -148,5 +148,64 @@ describe("merchant matching", () => {
   it("ranks prefix matches before substring matches and skips archived", () => {
     expect(suggestMerchants(merchants, "cor").map((m) => m.id)).toEqual(["cc"])
     expect(suggestMerchants(merchants, "bakery").map((m) => m.id)).toEqual(["bl", "kb"])
+  })
+})
+
+describe("accountBalances and cashflow", () => {
+  it("tracks opening balances, CC bill payoff, app wallet top-up + SIP, pass-through in/out, and payroll separation", () => {
+    const cfg = defaultConfig()
+    const sources: PaymentSource[] = [
+      { id: "bank-1", name: "Bank", kind: "bank", openingBalance: 10000, openingBalanceDate: "2026-04-01" },
+      { id: "card-1", name: "Card", kind: "credit_card", openingBalance: -3000, openingBalanceDate: "2026-04-01" },
+      { id: "app-w", name: "Invest Wallet", kind: "app_wallet", openingBalance: 0, openingBalanceDate: "2026-04-01" },
+      { id: "payroll", name: "Payroll", kind: "payroll" },
+    ]
+    cfg.sources = sources
+    const l = buildLookup(cfg, [])
+    const txns: Transaction[] = [
+      // Before openingBalanceDate -> ignored by balance calculation
+      txn({ date: "2026-03-31", amount: 9999, typeId: "expense", categoryId: "food", sourceId: "bank-1" }),
+      // Pay off opening March CC bill from bank
+      txn({ date: "2026-04-02", amount: 3000, typeId: "transfer", categoryId: "inter-account", sourceId: "bank-1", toSourceId: "card-1" }),
+      // Salary inflow
+      txn({ date: "2026-04-28", amount: 50000, typeId: "income", categoryId: "salary", sourceId: "bank-1" }),
+      // Bank MF SIP + App Wallet funding + US Stock SIP from App Wallet + Payroll EPF
+      txn({ date: "2026-04-03", amount: 10000, typeId: "investment", categoryId: "mutual-fund", sourceId: "bank-1" }),
+      txn({ date: "2026-04-10", amount: 5000, typeId: "transfer", categoryId: "app-wallet", sourceId: "bank-1", toSourceId: "app-w" }),
+      txn({ date: "2026-04-13", amount: 1200, typeId: "investment", categoryId: "us-stocks", sourceId: "app-w" }),
+      txn({ date: "2026-04-28", amount: 8000, typeId: "investment", categoryId: "retirement", sourceId: "payroll" }),
+      // Card spend + categorized refund
+      txn({ date: "2026-04-15", amount: 1500, typeId: "expense", categoryId: "food", sourceId: "card-1" }),
+      txn({ date: "2026-04-16", amount: 200, typeId: "expense", categoryId: "food", sourceId: "card-1", refund: true }),
+      // Pass-through in & out
+      txn({ date: "2026-04-20", amount: 1400, typeId: "transfer", categoryId: "pass-through", sourceId: "bank-1", direction: "in" }),
+      txn({ date: "2026-04-21", amount: 1400, typeId: "transfer", categoryId: "pass-through", sourceId: "bank-1", direction: "out" }),
+    ]
+
+    const bal = accountBalances(sources, txns, l)
+    const byId = new Map(bal.accounts.map((a) => [a.source.id, a.balance]))
+    // Bank: 10000 - 3000 + 50000 - 10000 - 5000 + 1400 - 1400 = 42000
+    expect(byId.get("bank-1")).toBe(42000)
+    // Card: -3000 + 3000 - 1500 + 200 = -1300 (1300 due)
+    expect(byId.get("card-1")).toBe(-1300)
+    // App wallet: 0 + 5000 - 1200 = 3800
+    expect(byId.get("app-w")).toBe(3800)
+    expect(bal.creditCardDues).toBe(1300)
+    expect(bal.netLiquidCash).toBe(42000 + 3800 - 1300)
+
+    const aprOnly = txns.filter((x) => x.date >= "2026-04-01")
+    const sum = summarize(aprOnly, l)
+    expect(sum.income).toBe(50000)
+    expect(sum.netSpent).toBe(1300)
+    expect(sum.bankInvested).toBe(11200)
+    expect(sum.payrollInvested).toBe(8000)
+    expect(sum.invested).toBe(19200)
+    expect(sum.netCashflow).toBe(50000 - 1300 - 11200)
+
+    const ms = monthlySeries(aprOnly, { from: "2026-04", to: "2026-04" }, l)
+    expect(ms[0].income).toBe(50000)
+    expect(ms[0].bankInvested).toBe(11200)
+    expect(ms[0].payrollInvested).toBe(8000)
+    expect(ms[0].netCashflow).toBe(37500)
   })
 })
