@@ -4,7 +4,7 @@ import { accountBalances, filterTransactions, monthlySeries, netGroupSum, NO_MER
 import { budgetStatuses, budgetTotals } from "../budgets"
 import { defaultConfig } from "../defaults"
 import { findMerchant, suggestMerchants } from "../merchants"
-import { buildLookup } from "../taxonomy"
+import { buildLookup, validateConfig } from "../taxonomy"
 import type { Budget, Merchant, PaymentSource, Transaction } from "../types"
 
 const lookup = buildLookup(defaultConfig(), [])
@@ -212,5 +212,15 @@ describe("accountBalances and cashflow", () => {
     expect(ms[0].npsInvested).toBe(4000)
     expect(ms[0].payrollInvested).toBe(12000)
     expect(ms[0].netCashflow).toBe(37500)
+  })
+})
+
+describe("defaultConfig", () => {
+  it("produces a valid taxonomy with no duplicate ids or broken parent links", () => {
+    const cfg = defaultConfig()
+    expect(validateConfig(cfg)).toEqual([])
+    expect(cfg.categories.some((c) => c.id === "education" && c.typeId === "expense")).toBe(true)
+    expect(cfg.subcategories.some((s) => s.id === "travel-luggage" && s.categoryId === "shopping")).toBe(true)
+    expect(cfg.subcategories.some((s) => s.id === "street-food-chai" && s.categoryId === "food")).toBe(true)
   })
 })

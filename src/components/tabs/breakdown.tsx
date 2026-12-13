@@ -538,7 +538,7 @@ export function BreakdownView({ range }: { range: RangeState }) {
     location: filters.locationIds.length === 1 ? filters.locationIds[0] : undefined,
     source: filters.sourceIds.length === 1 ? filters.sourceIds[0] : undefined,
     person: filters.personIds.length === 1 ? filters.personIds[0] : undefined,
-    tag: filters.tags.length === 1 ? filters.tags[0] : undefined,
+    tags: filters.tags.length ? filters.tags.join(",") : undefined,
   }
   const drillToTxns = (extra: Record<string, string | undefined> = {}) => navigate("transactions", "list", { ...baseParams, ...extra })
 
@@ -1087,6 +1087,7 @@ export function BreakdownView({ range }: { range: RangeState }) {
                   groups={byTag.filter((g) => g.key !== "__untagged__")}
                   total={s.netSpent}
                   activeKeys={filters.tags}
+                  limit={8}
                   label={(k) => `#${lookup.tags.get(k) ?? k}`}
                   onSelect={(k) => setFilter("tags", toggleIn(filters.tags, k))}
                 />
