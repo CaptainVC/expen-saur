@@ -216,7 +216,7 @@ export type AccountBalancesSummary = {
   accounts: AccountBalance[]
   /** Banks + wallets + cash (excludes app wallets and payroll). */
   banksAndWallets: number
-  /** App wallets (e.g. INDmoney Wallet, Amazon Pay, Bisleri). */
+  /** Prepaid & brokerage app wallets. */
   appWallets: number
   /** Positive figure representing net amount currently owed on credit cards (when CC balances are negative). */
   creditCardDues: number
