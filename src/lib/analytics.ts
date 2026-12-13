@@ -18,6 +18,10 @@ export type Summary = {
   bankInvested: number
   /** Investments deducted at payroll (e.g. EPF, Corporate NPS). */
   payrollInvested: number
+  /** Payroll-deducted EPF contributions. */
+  epfInvested: number
+  /** Payroll-deducted NPS contributions. */
+  npsInvested: number
   transferred: number
   income: number
   /** Net cash surplus from bank/wallet inflows after net spending and bank-funded investments. */
@@ -38,6 +42,8 @@ export function summarize(txns: Transaction[], lookup: Lookup): Summary {
     invested: 0,
     bankInvested: 0,
     payrollInvested: 0,
+    epfInvested: 0,
+    npsInvested: 0,
     transferred: 0,
     income: 0,
     netCashflow: 0,
@@ -73,8 +79,13 @@ export function summarize(txns: Transaction[], lookup: Lookup): Summary {
       }
       case "investment":
         s.invested += t.amount
-        if (lookup.sources.get(t.sourceId)?.kind === "payroll") s.payrollInvested += t.amount
-        else s.bankInvested += t.amount
+        if (lookup.sources.get(t.sourceId)?.kind === "payroll") {
+          s.payrollInvested += t.amount
+          if (t.subcategoryId === "epf") s.epfInvested += t.amount
+          else if (t.subcategoryId === "corporate-nps" || t.subcategoryId === "nps-voluntary") s.npsInvested += t.amount
+        } else {
+          s.bankInvested += t.amount
+        }
         break
       case "transfer":
         s.transferred += t.amount
@@ -154,6 +165,8 @@ export type MonthRow = {
   invested: number
   bankInvested: number
   payrollInvested: number
+  epfInvested: number
+  npsInvested: number
   netCashflow: number
   byCategory: Record<string, number>
   byInvestment: Record<string, number>
@@ -171,6 +184,8 @@ export function monthlySeries(txns: Transaction[], range: MonthRange, lookup: Lo
         invested: 0,
         bankInvested: 0,
         payrollInvested: 0,
+        epfInvested: 0,
+        npsInvested: 0,
         netCashflow: 0,
         byCategory: {} as Record<string, number>,
         byInvestment: {} as Record<string, number>,
@@ -188,8 +203,13 @@ export function monthlySeries(txns: Transaction[], range: MonthRange, lookup: Lo
       if (isCategorizedRefund(t, lookup)) row.byCategory[t.categoryId] = (row.byCategory[t.categoryId] ?? 0) - t.amount
     } else if (kindOf(t, lookup) === "investment") {
       row.invested += t.amount
-      if (lookup.sources.get(t.sourceId)?.kind === "payroll") row.payrollInvested += t.amount
-      else row.bankInvested += t.amount
+      if (lookup.sources.get(t.sourceId)?.kind === "payroll") {
+        row.payrollInvested += t.amount
+        if (t.subcategoryId === "epf") row.epfInvested += t.amount
+        else if (t.subcategoryId === "corporate-nps" || t.subcategoryId === "nps-voluntary") row.npsInvested += t.amount
+      } else {
+        row.bankInvested += t.amount
+      }
       row.byInvestment[t.categoryId] = (row.byInvestment[t.categoryId] ?? 0) + t.amount
     } else if (kindOf(t, lookup) === "income") {
       row.income += t.amount
