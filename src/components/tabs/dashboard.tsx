@@ -167,7 +167,21 @@ function Overview({ range }: { range: RangeState }) {
         />
         <Kpi label="Spent" icon={ReceiptIcon} value={formatMoney(s.netSpent)} hint={s.refunds ? `after ${formatMoney(s.refunds)} refunds` : `${s.spendCount} expenses`} />
         <Kpi label="Avg per day" icon={CalendarIcon} value={formatMoney(elapsedDays ? s.netSpent / elapsedDays : 0)} hint={`${elapsedDays} days`} />
-        <Kpi label="Invested" icon={PiggyBankIcon} value={formatMoney(s.invested)} hint={s.payrollInvested ? `Bank ${formatCompact(s.bankInvested)} · EPF/NPS ${formatCompact(s.payrollInvested)}` : undefined} />
+        <Kpi
+          label="Invested"
+          icon={PiggyBankIcon}
+          value={formatMoney(s.invested)}
+          hint={
+            s.payrollInvested
+              ? [
+                  `Bank ${formatCompact(s.bankInvested)}`,
+                  ...(s.epfInvested > 0 ? [`EPF ${formatCompact(s.epfInvested)}`] : []),
+                  ...(s.npsInvested > 0 ? [`NPS ${formatCompact(s.npsInvested)}`] : []),
+                  ...(s.epfInvested === 0 && s.npsInvested === 0 ? [`Payroll ${formatCompact(s.payrollInvested)}`] : []),
+                ].join(" · ")
+              : undefined
+          }
+        />
         <Kpi label="Transfers" icon={ArrowLeftRightIcon} value={formatMoney(s.transferred)} tone="muted" />
         <Kpi label="Awaiting reimbursement" icon={HandCoinsIcon} value={formatMoney(s.pendingReimbursement)} tone={s.pendingReimbursement ? "negative" : "muted"} hint={s.refunds ? `${formatMoney(s.refunds)} refunds` : undefined} />
       </div>

@@ -31,7 +31,8 @@ const CASHFLOW_COLORS = {
   spent: "oklch(0.68 0.18 25)",
   invested: "oklch(0.70 0.16 250)",
   saved: "oklch(0.76 0.14 175)",
-  payroll: "oklch(0.72 0.16 300)",
+  epf: "oklch(0.72 0.16 300)",
+  nps: "oklch(0.70 0.16 210)",
 }
 
 const KIND_LABELS: Record<string, string> = {
@@ -48,7 +49,7 @@ const CashflowTip = ({
   label,
 }: {
   active?: boolean
-  payload?: { name?: string; value?: number; color?: string; payload?: { income: number; spent: number; bankInvested: number; payrollInvested: number; netCashflow: number } }[]
+  payload?: { name?: string; value?: number; color?: string; payload?: { income: number; spent: number; bankInvested: number; epfInvested: number; npsInvested: number; netCashflow: number } }[]
   label?: string
 }) => {
   if (!active || !payload?.length) return null
@@ -76,12 +77,20 @@ const CashflowTip = ({
           </span>
           <span className="tabular-nums">{formatMoney(row.bankInvested)}</span>
         </div>
-        {row.payrollInvested > 0 && (
+        {row.epfInvested > 0 && (
           <div className="flex items-center justify-between gap-3">
             <span className="flex items-center gap-1.5 text-muted-foreground">
-              <span className="size-2 rounded-full" style={{ background: CASHFLOW_COLORS.payroll }} /> EPF / NPS
+              <span className="size-2 rounded-full" style={{ background: CASHFLOW_COLORS.epf }} /> EPF
             </span>
-            <span className="tabular-nums">{formatMoney(row.payrollInvested)}</span>
+            <span className="tabular-nums">{formatMoney(row.epfInvested)}</span>
+          </div>
+        )}
+        {row.npsInvested > 0 && (
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-1.5 text-muted-foreground">
+              <span className="size-2 rounded-full" style={{ background: CASHFLOW_COLORS.nps }} /> NPS
+            </span>
+            <span className="tabular-nums">{formatMoney(row.npsInvested)}</span>
           </div>
         )}
         <div className="mt-1 flex items-center justify-between gap-3 border-t pt-1 font-medium">
@@ -177,7 +186,7 @@ function BreakdownBarCard({
   )
 }
 
-type CashflowSortKey = "month" | "income" | "spent" | "invested" | "payroll" | "netCashflow" | "savingsRate"
+type CashflowSortKey = "month" | "income" | "spent" | "invested" | "epf" | "nps" | "netCashflow" | "savingsRate"
 
 export function CashflowView({ range }: { range: RangeState }) {
   const { config, lookup } = useAppData()
@@ -203,6 +212,8 @@ export function CashflowView({ range }: { range: RangeState }) {
 
   const s = React.useMemo(() => summarize(rangeTxns, lookup), [rangeTxns, lookup])
   const series = React.useMemo(() => monthlySeries(rangeTxns, range.range, lookup), [rangeTxns, range.range, lookup])
+  const hasEpf = s.epfInvested > 0
+  const hasNps = s.npsInvested > 0
   const hasPayroll = s.payrollInvested > 0
 
   const cashflowRows = React.useMemo(
@@ -222,7 +233,8 @@ export function CashflowView({ range }: { range: RangeState }) {
         income: (r) => r.income,
         spent: (r) => r.total,
         invested: (r) => r.bankInvested,
-        payroll: (r) => r.payrollInvested,
+        epf: (r) => r.epfInvested,
+        nps: (r) => r.npsInvested,
         netCashflow: (r) => r.netCashflow,
         savingsRate: (r) => r.savingsRate,
       }),
@@ -236,7 +248,8 @@ export function CashflowView({ range }: { range: RangeState }) {
         income: Math.round(r.income),
         spent: Math.round(Math.max(0, r.total)),
         bankInvested: Math.round(r.bankInvested),
-        payrollInvested: Math.round(r.payrollInvested),
+        epfInvested: Math.round(r.epfInvested),
+        npsInvested: Math.round(r.npsInvested),
         unspent: Math.round(Math.max(0, r.income - r.total - r.bankInvested)),
         netCashflow: Math.round(r.netCashflow),
       })),
@@ -334,7 +347,12 @@ export function CashflowView({ range }: { range: RangeState }) {
           value={formatMoney(s.invested)}
           hint={
             hasPayroll
-              ? `Bank ${formatCompact(s.bankInvested)} · EPF/NPS ${formatCompact(s.payrollInvested)}`
+              ? [
+                  `Bank ${formatCompact(s.bankInvested)}`,
+                  ...(hasEpf ? [`EPF ${formatCompact(s.epfInvested)}`] : []),
+                  ...(hasNps ? [`NPS ${formatCompact(s.npsInvested)}`] : []),
+                  ...(!hasEpf && !hasNps ? [`Payroll ${formatCompact(s.payrollInvested)}`] : []),
+                ].join(" · ")
               : investRate !== null
                 ? `${formatPercent(investRate)} of inflow`
                 : undefined
@@ -427,7 +445,8 @@ export function CashflowView({ range }: { range: RangeState }) {
                 <SortableHead label="Inflow" sortKey="income" sort={sort} onSort={handleSort} align="right" />
                 <SortableHead label="Spent" sortKey="spent" sort={sort} onSort={handleSort} align="right" />
                 <SortableHead label="Invested" sortKey="invested" sort={sort} onSort={handleSort} align="right" />
-                {hasPayroll && <SortableHead label="EPF / NPS" sortKey="payroll" sort={sort} onSort={handleSort} align="right" />}
+                {hasEpf && <SortableHead label="EPF" sortKey="epf" sort={sort} onSort={handleSort} align="right" />}
+                {hasNps && <SortableHead label="NPS" sortKey="nps" sort={sort} onSort={handleSort} align="right" />}
                 <SortableHead label="Net cashflow" sortKey="netCashflow" sort={sort} onSort={handleSort} align="right" />
                 <SortableHead label="Savings %" sortKey="savingsRate" sort={sort} onSort={handleSort} align="right" />
               </tr>
@@ -443,7 +462,8 @@ export function CashflowView({ range }: { range: RangeState }) {
                   <td className="py-2 text-right text-positive tabular-nums">{r.income ? formatMoney(r.income) : "—"}</td>
                   <td className="py-2 text-right tabular-nums">{formatMoney(r.total)}</td>
                   <td className="py-2 text-right text-bonus tabular-nums">{r.bankInvested ? formatMoney(r.bankInvested) : "—"}</td>
-                  {hasPayroll && <td className="py-2 text-right text-muted-foreground tabular-nums">{r.payrollInvested ? formatMoney(r.payrollInvested) : "—"}</td>}
+                  {hasEpf && <td className="py-2 text-right text-muted-foreground tabular-nums">{r.epfInvested ? formatMoney(r.epfInvested) : "—"}</td>}
+                  {hasNps && <td className="py-2 text-right text-muted-foreground tabular-nums">{r.npsInvested ? formatMoney(r.npsInvested) : "—"}</td>}
                   <td className={cn("py-2 text-right font-medium tabular-nums", r.netCashflow >= 0 ? "text-positive" : "text-destructive")}>
                     {r.netCashflow >= 0 ? "+" : "−"}
                     {formatMoney(Math.abs(r.netCashflow))}
@@ -456,7 +476,8 @@ export function CashflowView({ range }: { range: RangeState }) {
                 <td className="py-2.5 text-right text-positive tabular-nums">{formatMoney(s.income)}</td>
                 <td className="py-2.5 text-right tabular-nums">{formatMoney(s.netSpent)}</td>
                 <td className="py-2.5 text-right text-bonus tabular-nums">{formatMoney(s.bankInvested)}</td>
-                {hasPayroll && <td className="py-2.5 text-right text-muted-foreground tabular-nums">{formatMoney(s.payrollInvested)}</td>}
+                {hasEpf && <td className="py-2.5 text-right text-muted-foreground tabular-nums">{formatMoney(s.epfInvested)}</td>}
+                {hasNps && <td className="py-2.5 text-right text-muted-foreground tabular-nums">{formatMoney(s.npsInvested)}</td>}
                 <td className={cn("py-2.5 text-right tabular-nums", s.netCashflow >= 0 ? "text-positive" : "text-destructive")}>
                   {s.netCashflow >= 0 ? "+" : "−"}
                   {formatMoney(Math.abs(s.netCashflow))}

@@ -169,11 +169,12 @@ describe("accountBalances and cashflow", () => {
       txn({ date: "2026-04-02", amount: 3000, typeId: "transfer", categoryId: "inter-account", sourceId: "bank-1", toSourceId: "card-1" }),
       // Salary inflow
       txn({ date: "2026-04-28", amount: 50000, typeId: "income", categoryId: "salary", sourceId: "bank-1" }),
-      // Bank MF SIP + App Wallet funding + US Stock SIP from App Wallet + Payroll EPF
+      // Bank MF SIP + App Wallet funding + US Stock SIP from App Wallet + Payroll EPF & Corporate NPS
       txn({ date: "2026-04-03", amount: 10000, typeId: "investment", categoryId: "mutual-fund", sourceId: "bank-1" }),
       txn({ date: "2026-04-10", amount: 5000, typeId: "transfer", categoryId: "app-wallet", sourceId: "bank-1", toSourceId: "app-w" }),
       txn({ date: "2026-04-13", amount: 1200, typeId: "investment", categoryId: "us-stocks", sourceId: "app-w" }),
-      txn({ date: "2026-04-28", amount: 8000, typeId: "investment", categoryId: "retirement", sourceId: "payroll" }),
+      txn({ date: "2026-04-28", amount: 8000, typeId: "investment", categoryId: "retirement", subcategoryId: "epf", sourceId: "payroll" }),
+      txn({ date: "2026-04-28", amount: 4000, typeId: "investment", categoryId: "retirement", subcategoryId: "corporate-nps", sourceId: "payroll" }),
       // Card spend + categorized refund
       txn({ date: "2026-04-15", amount: 1500, typeId: "expense", categoryId: "food", sourceId: "card-1" }),
       txn({ date: "2026-04-16", amount: 200, typeId: "expense", categoryId: "food", sourceId: "card-1", refund: true }),
@@ -198,14 +199,18 @@ describe("accountBalances and cashflow", () => {
     expect(sum.income).toBe(50000)
     expect(sum.netSpent).toBe(1300)
     expect(sum.bankInvested).toBe(11200)
-    expect(sum.payrollInvested).toBe(8000)
-    expect(sum.invested).toBe(19200)
+    expect(sum.epfInvested).toBe(8000)
+    expect(sum.npsInvested).toBe(4000)
+    expect(sum.payrollInvested).toBe(12000)
+    expect(sum.invested).toBe(23200)
     expect(sum.netCashflow).toBe(50000 - 1300 - 11200)
 
     const ms = monthlySeries(aprOnly, { from: "2026-04", to: "2026-04" }, l)
     expect(ms[0].income).toBe(50000)
     expect(ms[0].bankInvested).toBe(11200)
-    expect(ms[0].payrollInvested).toBe(8000)
+    expect(ms[0].epfInvested).toBe(8000)
+    expect(ms[0].npsInvested).toBe(4000)
+    expect(ms[0].payrollInvested).toBe(12000)
     expect(ms[0].netCashflow).toBe(37500)
   })
 })
