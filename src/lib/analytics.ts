@@ -243,6 +243,7 @@ export function filterTransactions(txns: Transaction[], f: TransactionFilter, lo
     }
     if (q) {
       const hay = [
+        t.payee,
         t.description,
         t.notes,
         t.merchantId && lookup.merchants.get(t.merchantId)?.name,

@@ -1,20 +1,21 @@
 import * as React from "react"
-import { ArchiveIcon, ImagePlusIcon, ListIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from "lucide-react"
+import { cn } from "cn"
+import { ArchiveIcon, ArrowDownToLineIcon, ImagePlusIcon, ListIcon, MergeIcon, PencilIcon, PlusIcon, SearchIcon, SparklesIcon, Trash2Icon } from "lucide-react"
 
 import { ConfirmButton, EmptyState, FormField, NativeSelect, SectionHeader, Sheet, TextInput } from "@/components/common"
 import { MerchantAvatar, resizeImageToDataUri } from "@/components/merchant-avatar"
 import { SourceOptions } from "@/components/transaction-form"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { useAppData, useTransactions } from "@/hooks/use-data"
 import { useNavigate } from "@/hooks/use-route"
 import { presetRange } from "@/lib/dates"
 import { formatDay, formatMoney } from "@/lib/format"
 import { slugId } from "@/lib/ids"
-import { merchantStats } from "@/lib/merchants"
-import { setMerchantIcon, updateMerchants } from "@/lib/storage/actions"
+import { merchantStats, repeatPayees } from "@/lib/merchants"
+import { demoteMerchantToOneOff, mergeMerchant, promotePayeeToMerchant, setMerchantIcon, updateMerchants } from "@/lib/storage/actions"
 import { activeItems, categoryName, subcategoriesFor, subcategoryName } from "@/lib/taxonomy"
 import type { Merchant } from "@/lib/types"
 
@@ -31,8 +32,22 @@ function MerchantFormBody({ open, onClose, initial, usage }: MerchantFormProps) 
   const initialIcon = initial ? (merchantIcons[initial.id] ?? null) : null
   const [iconDraft, setIconDraft] = React.useState<string | null>(initialIcon)
   const [iconDirty, setIconDirty] = React.useState(false)
+  const [mergeTargetId, setMergeTargetId] = React.useState("")
+  const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const fileRef = React.useRef<HTMLInputElement>(null)
+
+  const mergeTargets = React.useMemo(
+    () =>
+      initial
+        ? merchants
+            .filter((x) => x.id !== initial.id && !x.archived)
+            .slice()
+            .sort((a, b) => a.name.localeCompare(b.name))
+        : [],
+    [merchants, initial]
+  )
+  const mergeTarget = mergeTargets.find((x) => x.id === mergeTargetId)
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -170,7 +185,60 @@ function MerchantFormBody({ open, onClose, initial, usage }: MerchantFormProps) 
             <Switch checked={!!m.archived} onCheckedChange={(v: boolean) => setM({ ...m, archived: v })} />
           </label>
         )}
-        {initial && usage > 0 && <p className="text-xs text-muted-foreground">Used by {usage} transactions in the last 12 months, so it can be archived but not deleted.</p>}
+        {initial && (
+          <div className="flex flex-col gap-3 rounded-lg border border-border/80 bg-muted/25 p-3">
+            <div className="text-xs font-medium text-muted-foreground">Clean up or consolidate</div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 flex-1 text-xs text-muted-foreground">
+                Keep “{initial.name}” on past transactions as a one-off payee and remove it from Merchants.
+              </div>
+              <ConfirmButton
+                disabled={busy}
+                confirmLabel="Confirm demote"
+                onConfirm={() => {
+                  setBusy(true)
+                  void demoteMerchantToOneOff(store, initial)
+                    .then(() => onClose())
+                    .catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not demote merchant"))
+                    .finally(() => setBusy(false))
+                }}
+              >
+                <ArrowDownToLineIcon className="size-3.5" /> Demote to one-off
+              </ConfirmButton>
+            </div>
+            {mergeTargets.length > 0 && (
+              <div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
+                <div className="text-xs text-muted-foreground">Merge into another merchant (moves all transactions and aliases):</div>
+                <div className="flex items-center gap-2">
+                  <NativeSelect aria-label="Merge target merchant" value={mergeTargetId} onChange={(e) => setMergeTargetId(e.target.value)} className="flex-1">
+                    <option value="">Choose target merchant…</option>
+                    {mergeTargets.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                  {mergeTarget && (
+                    <ConfirmButton
+                      disabled={busy}
+                      confirmLabel={`Merge into ${mergeTarget.name}`}
+                      onConfirm={() => {
+                        setBusy(true)
+                        void mergeMerchant(store, initial, mergeTarget)
+                          .then(() => onClose())
+                          .catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not merge merchant"))
+                          .finally(() => setBusy(false))
+                      }}
+                    >
+                      <MergeIcon className="size-3.5" /> Merge
+                    </ConfirmButton>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        {initial && usage > 0 && <p className="text-xs text-muted-foreground">Used by {usage} transactions in the last 12 months. Demote or merge above to remove it safely.</p>}
         {error && <p className="text-sm text-destructive">{error}</p>}
       </div>
     </Sheet>
@@ -178,22 +246,46 @@ function MerchantFormBody({ open, onClose, initial, usage }: MerchantFormProps) 
 }
 
 type Sort = "spend" | "name" | "recent"
+type UsageFilter = "all" | "frequent" | "one-off" | "unused"
 
 function MerchantList() {
-  const { merchants, lookup } = useAppData()
+  const { store, merchants, lookup } = useAppData()
   const navigate = useNavigate()
   const range = React.useMemo(() => presetRange("last-12"), [])
   const { transactions } = useTransactions(range)
   const stats = React.useMemo(() => merchantStats(transactions), [transactions])
+  const repeating = React.useMemo(() => repeatPayees(transactions, 2), [transactions])
   const [query, setQuery] = React.useState("")
   const [categoryId, setCategoryId] = React.useState("")
+  const [usageFilter, setUsageFilter] = React.useState<UsageFilter>("all")
   const [showArchived, setShowArchived] = React.useState(false)
   const [sort, setSort] = React.useState<Sort>("spend")
+  const [promoting, setPromoting] = React.useState<string | null>(null)
   const [editing, setEditing] = React.useState<{ open: boolean; merchant?: Merchant }>({ open: false })
 
+  const visibleBase = React.useMemo(() => merchants.filter((m) => showArchived || !m.archived), [merchants, showArchived])
+  const usageCounts = React.useMemo(() => {
+    let frequent = 0
+    let oneOff = 0
+    let unused = 0
+    for (const m of visibleBase) {
+      const c = stats.get(m.id)?.count ?? 0
+      if (c >= 2) frequent++
+      else if (c === 1) oneOff++
+      else unused++
+    }
+    return { all: visibleBase.length, frequent, oneOff, unused }
+  }, [visibleBase, stats])
+
   const q = query.trim().toLowerCase()
-  const list = merchants
-    .filter((m) => showArchived || !m.archived)
+  const list = visibleBase
+    .filter((m) => {
+      const c = stats.get(m.id)?.count ?? 0
+      if (usageFilter === "frequent") return c >= 2
+      if (usageFilter === "one-off") return c === 1
+      if (usageFilter === "unused") return c === 0
+      return true
+    })
     .filter((m) => !categoryId || m.categoryId === categoryId)
     .filter((m) => !q || m.name.toLowerCase().includes(q) || m.aliases?.some((a) => a.toLowerCase().includes(q)))
     .sort((a, b) => {
@@ -214,6 +306,72 @@ function MerchantList() {
           </Button>
         }
       />
+      {repeating.length > 0 && (
+        <Card size="sm" className="border-primary/25 bg-primary/5">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-1.5 text-sm">
+              <SparklesIcon className="size-4 text-primary" /> Repeat one-off payees
+            </CardTitle>
+            <CardDescription>These one-off payees appeared 2+ times in the last 12 months — promote any you want to track.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col divide-y">
+            {repeating.slice(0, 6).map((p) => (
+              <div key={p.key} className="flex items-center justify-between gap-3 py-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <MerchantAvatar name={p.name} size="sm" />
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">{p.name}</div>
+                    <div className="truncate text-xs text-muted-foreground">
+                      ×{p.count} · {formatMoney(p.total)}
+                      {p.topCategoryId ? ` · ${categoryName(p.topCategoryId, lookup)}` : ""}
+                    </div>
+                  </div>
+                </div>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={promoting === p.key}
+                  onClick={() => {
+                    setPromoting(p.key)
+                    void promotePayeeToMerchant(store, p.name, { categoryId: p.topCategoryId, subcategoryId: p.topSubcategoryId })
+                      .catch(() => {})
+                      .finally(() => setPromoting(null))
+                  }}
+                >
+                  <PlusIcon className="size-3.5" /> Promote
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              ["all", `All (${usageCounts.all})`],
+              ["frequent", `Frequent 2+ (${usageCounts.frequent})`],
+              ["one-off", `One-offs (${usageCounts.oneOff})`],
+              ["unused", `Unused (${usageCounts.unused})`],
+            ] as [UsageFilter, string][]
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setUsageFilter(val)}
+              className={cn(
+                "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                usageFilter === val ? "border-primary bg-primary text-primary-foreground" : "border-input text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Switch checked={showArchived} onCheckedChange={(v: boolean) => setShowArchived(v)} /> Show archived
+        </label>
+      </div>
       <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
         <div className="relative">
           <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -233,9 +391,6 @@ function MerchantList() {
           <option value="name">Name</option>
         </NativeSelect>
       </div>
-      <label className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Switch checked={showArchived} onCheckedChange={(v: boolean) => setShowArchived(v)} /> Show archived
-      </label>
       {list.length ? (
         <Card size="sm" className="py-1">
           <CardContent className="flex flex-col divide-y">

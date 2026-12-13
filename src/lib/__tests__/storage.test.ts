@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest"
 
 import { safeDataPath } from "../../../vite-plugins/local-data"
 import { defaultConfig } from "../defaults"
-import { saveTransaction, setMerchantIcon } from "../storage/actions"
+import { demoteMerchantToOneOff, mergeMerchant, promotePayeeToMerchant, saveTransaction, setMerchantIcon } from "../storage/actions"
 import { ConflictError, PATHS } from "../storage/backend"
 import { decryptString, encryptString } from "../storage/crypto"
 import { DemoBackend } from "../storage/demo"
 import { base64ToUtf8, utf8ToBase64 } from "../storage/github"
 import { DataStore } from "../storage/store"
-import { buildLookup } from "../taxonomy"
-import type { MerchantIconsFile, MonthFile, Transaction } from "../types"
+import { buildLookup, txnTitle } from "../taxonomy"
+import type { Merchant, MerchantIconsFile, MerchantsFile, MonthFile, Transaction } from "../types"
 
 const t = (id: string, date: string): Transaction => ({ id, date, amount: 10, typeId: "expense", categoryId: "food", sourceId: "bank-1", createdAt: "", updatedAt: "" })
 
@@ -69,6 +69,51 @@ describe("DataStore", () => {
 
     await setMerchantIcon(store, "acme", null, "Acme")
     expect(store.get<MerchantIconsFile>(PATHS.merchantIcons)?.icons).toEqual({})
+  })
+
+  it("demotes, merges, and promotes one-off payees across months without losing transaction info", async () => {
+    const mA: Merchant = { id: "cafe-a", name: "Cafe A", aliases: ["CA"], categoryId: "food" }
+    const mB: Merchant = { id: "cafe-b", name: "Cafe B", categoryId: "food" }
+    const { store } = await setup({
+      [PATHS.merchants]: { version: 1, merchants: [mA, mB] } satisfies MerchantsFile,
+      [PATHS.merchantIcons]: { version: 1, icons: { "cafe-a": "data:image/png;base64,AA==" } } satisfies MerchantIconsFile,
+      [PATHS.month("2026-11")]: {
+        version: 1,
+        month: "2026-11",
+        transactions: [{ ...t("t1", "2026-11-10"), merchantId: "cafe-a", description: "Latte" }],
+      },
+      [PATHS.month("2026-12")]: {
+        version: 1,
+        month: "2026-12",
+        transactions: [{ ...t("t2", "2026-12-05"), merchantId: "cafe-b", description: "Espresso" }],
+      },
+    })
+
+    // Demote Cafe A -> one-off payee, preserving description and removing merchant + icon
+    const demoted = await demoteMerchantToOneOff(store, mA)
+    expect(demoted).toBe(1)
+    const t1 = store.get<MonthFile>(PATHS.month("2026-11"))!.transactions[0]
+    expect(t1.merchantId).toBeUndefined()
+    expect(t1.payee).toBe("Cafe A")
+    expect(t1.description).toBe("Latte")
+    expect(store.get<MerchantsFile>(PATHS.merchants)!.merchants.map((m) => m.id)).toEqual(["cafe-b"])
+    expect(store.get<MerchantIconsFile>(PATHS.merchantIcons)!.icons["cafe-a"]).toBeUndefined()
+    expect(txnTitle(t1, buildLookup(defaultConfig(), store.get<MerchantsFile>(PATHS.merchants)!.merchants))).toBe("Cafe A")
+
+    // Promote Cafe A back to a tracked merchant
+    const promoted = await promotePayeeToMerchant(store, "Cafe A", { categoryId: "food" })
+    expect(promoted.linked).toBe(1)
+    const t1After = store.get<MonthFile>(PATHS.month("2026-11"))!.transactions[0]
+    expect(t1After.merchantId).toBe(promoted.merchant.id)
+    expect(t1After.payee).toBeUndefined()
+
+    // Merge promoted Cafe A into Cafe B
+    const merged = await mergeMerchant(store, promoted.merchant, mB)
+    expect(merged).toBe(1)
+    expect(store.get<MonthFile>(PATHS.month("2026-11"))!.transactions[0].merchantId).toBe("cafe-b")
+    const remaining = store.get<MerchantsFile>(PATHS.merchants)!.merchants
+    expect(remaining).toHaveLength(1)
+    expect(remaining[0].aliases).toContain("Cafe A")
   })
 })
 
