@@ -48,7 +48,7 @@ export type ReimbursementSubcategory = {
   archived?: boolean
 }
 
-export type SourceKind = "bank" | "credit_card" | "wallet" | "cash" | "app_wallet"
+export type SourceKind = "bank" | "credit_card" | "wallet" | "cash" | "app_wallet" | "payroll"
 
 export const SOURCE_KINDS: { value: SourceKind; label: string }[] = [
   { value: "bank", label: "Bank account" },
@@ -56,6 +56,7 @@ export const SOURCE_KINDS: { value: SourceKind; label: string }[] = [
   { value: "wallet", label: "Wallet" },
   { value: "cash", label: "Cash" },
   { value: "app_wallet", label: "App wallet" },
+  { value: "payroll", label: "Payroll / Statutory" },
 ]
 
 /** Payment sources and app wallets share one list; app wallets have kind "app_wallet". */
@@ -63,6 +64,10 @@ export type PaymentSource = {
   id: string
   name: string
   kind: SourceKind
+  /** Starting balance on `openingBalanceDate` (negative for unpaid credit card dues carried forward). */
+  openingBalance?: number
+  /** YYYY-MM-DD date from which `openingBalance` applies (e.g. "2026-04-01"). */
+  openingBalanceDate?: string
   archived?: boolean
 }
 
@@ -111,6 +116,8 @@ export type Transaction = {
   sourceId: string
   /** Destination account for transfers. */
   toSourceId?: string
+  /** For one-sided pass-through transfers without `toSourceId`: "in" credits `sourceId`, "out" (default) debits it. */
+  direction?: "in" | "out"
   merchantId?: string
   /** Optional one-off payee / venue name (e.g. a local cafe or shop) when not saved as a tracked merchant. */
   payee?: string

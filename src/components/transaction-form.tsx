@@ -26,6 +26,7 @@ type Draft = {
   refund: boolean
   sourceId: string
   toSourceId: string
+  direction: "in" | "out"
   description: string
   notes: string
   tags: string[]
@@ -48,8 +49,9 @@ function draftFrom(t: Partial<Transaction> | undefined, config: AppConfig, merch
     reimbursementKind: t?.reimbursementKind ?? "",
     reimbursementSubcategoryId: t?.reimbursementSubcategoryId ?? "",
     refund: t?.refund ?? false,
-    sourceId: t?.sourceId ?? activeItems(config.sources).find((s) => s.kind !== "app_wallet")?.id ?? "",
+    sourceId: t?.sourceId ?? activeItems(config.sources).find((s) => s.kind !== "app_wallet" && s.kind !== "payroll")?.id ?? "",
     toSourceId: t?.toSourceId ?? "",
+    direction: t?.direction ?? "out",
     description: t?.description ?? "",
     notes: t?.notes ?? "",
     tags: t?.tags ?? [],
@@ -62,8 +64,9 @@ function draftFrom(t: Partial<Transaction> | undefined, config: AppConfig, merch
 
 export function SourceOptions({ config, keepId }: { config: AppConfig; keepId?: string }) {
   const sources = activeItems(config.sources, keepId)
-  const accounts = sources.filter((s) => s.kind !== "app_wallet")
+  const accounts = sources.filter((s) => s.kind !== "app_wallet" && s.kind !== "payroll")
   const wallets = sources.filter((s) => s.kind === "app_wallet")
+  const payroll = sources.filter((s) => s.kind === "payroll")
   return (
     <>
       <optgroup label="Payment sources">
@@ -76,6 +79,15 @@ export function SourceOptions({ config, keepId }: { config: AppConfig; keepId?: 
       {wallets.length > 0 && (
         <optgroup label="App wallets">
           {wallets.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {payroll.length > 0 && (
+        <optgroup label="Payroll / Statutory">
+          {payroll.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
             </option>
@@ -108,8 +120,10 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
   const type = lookup.types.get(d.typeId)
   const category = lookup.categories.get(d.categoryId)
   const isTransfer = type?.kind === "transfer" && !category?.refund
+  const isIncomeKind = type?.kind === "income"
   const hideMerchant = isTransfer || d.subcategoryId === "money-transfer"
   const requiresToSource = isTransfer && (d.categoryId === "inter-account" || d.categoryId === "app-wallet")
+  const isPassThrough = isTransfer && !requiresToSource && !d.toSourceId
   const isExpenseKind = type?.kind === "expense" && !category?.refund
   const isLegacyReimbCategory = !!category?.reimbursable || d.categoryId === "non-reimbursable"
   const isRefundTxn = (isExpenseKind && d.refund) || !!category?.refund
@@ -172,6 +186,7 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
     }
     if (d.subcategoryId) t.subcategoryId = d.subcategoryId
     if (isTransfer && d.toSourceId) t.toSourceId = d.toSourceId
+    if (isPassThrough && d.direction === "in") t.direction = "in"
     if (!hideMerchant && merchantId) t.merchantId = merchantId
     else if (!hideMerchant && typedMerchant) t.payee = typedMerchant
     const description = d.description.trim()
@@ -419,7 +434,10 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <FormField label={isTransfer ? "From" : isRefundTxn ? "Received in" : "Paid from"} className={isTransfer ? "" : "col-span-2"}>
+          <FormField
+            label={isTransfer ? (isPassThrough && d.direction === "in" ? "Received in" : "From") : isRefundTxn || isIncomeKind ? "Received in" : "Paid from"}
+            className={isTransfer ? "" : "col-span-2"}
+          >
             <NativeSelect value={d.sourceId} onChange={(e) => set("sourceId", e.target.value)}>
               <option value="">Select…</option>
               <SourceOptions config={config} keepId={d.sourceId} />
@@ -434,6 +452,31 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
             </FormField>
           )}
         </div>
+
+        {isPassThrough && (
+          <FormField label="Pass-through direction">
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ["out", "Outflow (sent)"],
+                  ["in", "Inflow (received)"],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => set("direction", val)}
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-xs font-medium",
+                    d.direction === val ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </FormField>
+        )}
 
         {isExpenseKind && (
           <label className="flex items-center gap-2 text-sm">

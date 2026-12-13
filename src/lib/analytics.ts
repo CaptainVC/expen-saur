@@ -1,6 +1,6 @@
 import { daysInMonth, monthOf, monthsBetween, type MonthRange } from "./dates"
 import { isCategorizedRefund, isForOthers, isNonReimbursable, isRefund, isReimbursable, isSpend, kindOf, reimbursementKindOf, type Lookup } from "./taxonomy"
-import type { Transaction } from "./types"
+import type { PaymentSource, Transaction } from "./types"
 
 export type Summary = {
   /** Gross expense-kind spending. */
@@ -12,9 +12,16 @@ export type Summary = {
   refunds: number
   /** Spending minus refunds. */
   netSpent: number
+  /** Total investments (bank/wallet + payroll retirement). */
   invested: number
+  /** Investments funded out of liquid bank/wallet accounts (excludes payroll-deducted EPF/NPS). */
+  bankInvested: number
+  /** Investments deducted at payroll (e.g. EPF, Corporate NPS). */
+  payrollInvested: number
   transferred: number
   income: number
+  /** Net cash surplus from bank/wallet inflows after net spending and bank-funded investments. */
+  netCashflow: number
   pendingReimbursement: number
   count: number
   spendCount: number
@@ -29,8 +36,11 @@ export function summarize(txns: Transaction[], lookup: Lookup): Summary {
     refunds: 0,
     netSpent: 0,
     invested: 0,
+    bankInvested: 0,
+    payrollInvested: 0,
     transferred: 0,
     income: 0,
+    netCashflow: 0,
     pendingReimbursement: 0,
     count: txns.length,
     spendCount: 0,
@@ -63,6 +73,8 @@ export function summarize(txns: Transaction[], lookup: Lookup): Summary {
       }
       case "investment":
         s.invested += t.amount
+        if (lookup.sources.get(t.sourceId)?.kind === "payroll") s.payrollInvested += t.amount
+        else s.bankInvested += t.amount
         break
       case "transfer":
         s.transferred += t.amount
@@ -73,6 +85,7 @@ export function summarize(txns: Transaction[], lookup: Lookup): Summary {
     }
   }
   s.netSpent = s.spent - s.refunds
+  s.netCashflow = s.income - s.netSpent - s.bankInvested
   return s
 }
 
@@ -134,11 +147,36 @@ export function dailySpend(txns: Transaction[], month: string, lookup: Lookup): 
   return days
 }
 
-export type MonthRow = { month: string; total: number; invested: number; byCategory: Record<string, number> }
+export type MonthRow = {
+  month: string
+  total: number
+  income: number
+  invested: number
+  bankInvested: number
+  payrollInvested: number
+  netCashflow: number
+  byCategory: Record<string, number>
+  byInvestment: Record<string, number>
+}
 
-/** Month-by-month net spend split by category, plus investments, for trend charts. */
+/** Month-by-month net spend, income, investments, and net cashflow for trend & cashflow charts. */
 export function monthlySeries(txns: Transaction[], range: MonthRange, lookup: Lookup): MonthRow[] {
-  const rows = new Map(monthsBetween(range.from, range.to).map((m) => [m, { month: m, total: 0, invested: 0, byCategory: {} as Record<string, number> }]))
+  const rows = new Map(
+    monthsBetween(range.from, range.to).map((m) => [
+      m,
+      {
+        month: m,
+        total: 0,
+        income: 0,
+        invested: 0,
+        bankInvested: 0,
+        payrollInvested: 0,
+        netCashflow: 0,
+        byCategory: {} as Record<string, number>,
+        byInvestment: {} as Record<string, number>,
+      },
+    ])
+  )
   for (const t of txns) {
     const row = rows.get(monthOf(t.date))
     if (!row) continue
@@ -148,9 +186,143 @@ export function monthlySeries(txns: Transaction[], range: MonthRange, lookup: Lo
     } else if (isRefund(t, lookup)) {
       row.total -= t.amount
       if (isCategorizedRefund(t, lookup)) row.byCategory[t.categoryId] = (row.byCategory[t.categoryId] ?? 0) - t.amount
-    } else if (kindOf(t, lookup) === "investment") row.invested += t.amount
+    } else if (kindOf(t, lookup) === "investment") {
+      row.invested += t.amount
+      if (lookup.sources.get(t.sourceId)?.kind === "payroll") row.payrollInvested += t.amount
+      else row.bankInvested += t.amount
+      row.byInvestment[t.categoryId] = (row.byInvestment[t.categoryId] ?? 0) + t.amount
+    } else if (kindOf(t, lookup) === "income") {
+      row.income += t.amount
+    }
+  }
+  for (const r of rows.values()) {
+    r.netCashflow = r.income - r.total - r.bankInvested
   }
   return [...rows.values()]
+}
+
+export type AccountBalance = {
+  source: PaymentSource
+  opening: number
+  openingDate?: string
+  inflows: number
+  outflows: number
+  transfersIn: number
+  transfersOut: number
+  balance: number
+}
+
+export type AccountBalancesSummary = {
+  accounts: AccountBalance[]
+  /** Banks + wallets + cash (excludes app wallets and payroll). */
+  banksAndWallets: number
+  /** Prepaid & brokerage app wallets. */
+  appWallets: number
+  /** Positive figure representing net amount currently owed on credit cards (when CC balances are negative). */
+  creditCardDues: number
+  /** Net liquid position = banksAndWallets + appWallets - creditCardDues. */
+  netLiquidCash: number
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100
+
+/**
+ * Pure cashflow running balance per payment source starting from each source's `openingBalance`
+ * on `openingBalanceDate` (if set). Credit card balances are negative when money is owed.
+ */
+export function accountBalances(sources: PaymentSource[], txns: Transaction[], lookup: Lookup): AccountBalancesSummary {
+  const map = new Map<string, AccountBalance>()
+  for (const source of sources) {
+    if (source.archived) continue
+    const opening = source.openingBalance ?? 0
+    map.set(source.id, {
+      source,
+      opening,
+      openingDate: source.openingBalanceDate,
+      inflows: 0,
+      outflows: 0,
+      transfersIn: 0,
+      transfersOut: 0,
+      balance: opening,
+    })
+  }
+
+  const apply = (sourceId: string, date: string, fn: (acc: AccountBalance) => void) => {
+    const acc = map.get(sourceId)
+    if (!acc) return
+    if (acc.openingDate && date < acc.openingDate) return
+    fn(acc)
+  }
+
+  for (const t of txns) {
+    const k = kindOf(t, lookup)
+    const ref = isRefund(t, lookup)
+    if (k === "income") {
+      apply(t.sourceId, t.date, (a) => {
+        a.inflows += t.amount
+      })
+    } else if (k === "expense") {
+      apply(t.sourceId, t.date, (a) => {
+        if (ref) a.inflows += t.amount
+        else a.outflows += t.amount
+      })
+    } else if (k === "investment") {
+      apply(t.sourceId, t.date, (a) => {
+        a.outflows += t.amount
+      })
+    } else if (k === "transfer") {
+      if (ref) {
+        apply(t.sourceId, t.date, (a) => {
+          a.inflows += t.amount
+        })
+      } else if (t.toSourceId) {
+        apply(t.sourceId, t.date, (a) => {
+          a.transfersOut += t.amount
+        })
+        apply(t.toSourceId, t.date, (a) => {
+          a.transfersIn += t.amount
+        })
+      } else if (t.direction === "in") {
+        apply(t.sourceId, t.date, (a) => {
+          a.transfersIn += t.amount
+        })
+      } else {
+        apply(t.sourceId, t.date, (a) => {
+          a.transfersOut += t.amount
+        })
+      }
+    }
+  }
+
+  let banksAndWallets = 0
+  let appWallets = 0
+  let ccNet = 0
+  const accounts: AccountBalance[] = []
+
+  for (const acc of map.values()) {
+    acc.inflows = r2(acc.inflows)
+    acc.outflows = r2(acc.outflows)
+    acc.transfersIn = r2(acc.transfersIn)
+    acc.transfersOut = r2(acc.transfersOut)
+    acc.balance = r2(acc.opening + acc.inflows + acc.transfersIn - acc.outflows - acc.transfersOut)
+    accounts.push(acc)
+    if (acc.source.kind === "bank" || acc.source.kind === "wallet" || acc.source.kind === "cash") {
+      banksAndWallets += acc.balance
+    } else if (acc.source.kind === "app_wallet") {
+      appWallets += acc.balance
+    } else if (acc.source.kind === "credit_card") {
+      ccNet += acc.balance
+    }
+  }
+
+  const creditCardDues = r2(Math.max(0, -ccNet))
+  return {
+    accounts,
+    banksAndWallets: r2(banksAndWallets),
+    appWallets: r2(appWallets),
+    creditCardDues,
+    netLiquidCash: r2(banksAndWallets + appWallets + ccNet),
+  }
 }
 
 export type ReimbursementFilter = "personal" | "for-others" | "reimbursable" | "pending" | "reimbursed" | "non-reimbursable" | "refunds"
