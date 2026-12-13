@@ -64,7 +64,7 @@ export function TransactionRow({ t, lookup, onClick, onDuplicate }: { t: Transac
                 </>
               )}
             </span>
-            {t.description && t.merchantId && (
+            {t.description && (t.merchantId || (t.payee && t.payee !== t.description)) && (
               <>
                 <span aria-hidden>·</span>
                 <span className="truncate">{t.description}</span>

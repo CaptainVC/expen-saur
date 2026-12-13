@@ -40,7 +40,7 @@ function draftFrom(t: Partial<Transaction> | undefined, config: AppConfig, merch
   return {
     amount: t?.amount ? String(t.amount) : "",
     date: t?.date ?? todayYmd(),
-    merchantText: (t?.merchantId && merchants.find((m) => m.id === t.merchantId)?.name) || "",
+    merchantText: (t?.merchantId && merchants.find((m) => m.id === t.merchantId)?.name) || t?.payee || "",
     merchantId: t?.merchantId,
     typeId,
     categoryId: t?.categoryId ?? "",
@@ -56,7 +56,7 @@ function draftFrom(t: Partial<Transaction> | undefined, config: AppConfig, merch
     locationId: t?.locationId ?? "",
     personId: t?.personId ?? "",
     reimbursed: t?.reimbursed ?? false,
-    saveMerchant: true,
+    saveMerchant: false,
   }
 }
 
@@ -173,7 +173,8 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
     if (d.subcategoryId) t.subcategoryId = d.subcategoryId
     if (isTransfer && d.toSourceId) t.toSourceId = d.toSourceId
     if (!hideMerchant && merchantId) t.merchantId = merchantId
-    const description = d.description.trim() || (!hideMerchant && !merchantId && typedMerchant ? typedMerchant : "")
+    else if (!hideMerchant && typedMerchant) t.payee = typedMerchant
+    const description = d.description.trim()
     if (description) t.description = description
     if (d.notes.trim()) t.notes = d.notes.trim()
     if (d.tags.length) t.tags = d.tags
@@ -244,12 +245,20 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
         </div>
 
         {!hideMerchant && (
-          <FormField label="Merchant" hint={isNewMerchant ? (
-            <span className="flex items-center gap-2">
-              <input type="checkbox" checked={d.saveMerchant} onChange={(e) => set("saveMerchant", e.target.checked)} />
-              Save “{typedMerchant}” as a new merchant
-            </span>
-          ) : undefined}>
+          <FormField
+            label="Merchant / payee"
+            hint={
+              isNewMerchant ? (
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input type="checkbox" checked={d.saveMerchant} onChange={(e) => set("saveMerchant", e.target.checked)} />
+                  <span>
+                    Save “{typedMerchant}” as a tracked merchant{" "}
+                    <span className="text-muted-foreground/80">(leave unchecked for one-offs)</span>
+                  </span>
+                </label>
+              ) : undefined
+            }
+          >
             <div className="relative">
               {d.merchantId && (
                 <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2">

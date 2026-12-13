@@ -112,6 +112,8 @@ export type Transaction = {
   /** Destination account for transfers. */
   toSourceId?: string
   merchantId?: string
+  /** Optional one-off payee / venue name (e.g. a local cafe or shop) when not saved as a tracked merchant. */
+  payee?: string
   description?: string
   notes?: string
   tags?: string[]

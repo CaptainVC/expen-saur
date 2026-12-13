@@ -63,9 +63,9 @@ export const reimbursementSubcategoryName = (id: string | undefined, l: Lookup) 
 export const sourceName = (id: string | undefined, l: Lookup) => (id && l.sources.get(id)?.name) || UNKNOWN
 export const merchantName = (id: string | undefined, l: Lookup) => (id ? l.merchants.get(id)?.name : undefined)
 
-/** Human label for a transaction row: merchant, then description, then category. */
+/** Human label for a transaction row: merchant, then one-off payee, then description, then category. */
 export function txnTitle(t: Transaction, l: Lookup): string {
-  return merchantName(t.merchantId, l) || t.description || subcategoryName(t.subcategoryId, l).replace("—", "") || categoryName(t.categoryId, l)
+  return merchantName(t.merchantId, l) || t.payee || t.description || subcategoryName(t.subcategoryId, l).replace("—", "") || categoryName(t.categoryId, l)
 }
 
 const active = <T extends { archived?: boolean }>(items: T[], keepId?: string) =>
