@@ -5,6 +5,7 @@ import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts"
 
 import { defaultRangeState, Kpi, Money, ProgressBar, RangePicker, SubTabs, type RangeState } from "@/components/common"
 import { MerchantAvatar } from "@/components/merchant-avatar"
+import { SortableHead } from "@/components/sortable-table"
 import { BreakdownView } from "@/components/tabs/breakdown"
 import { CashflowView } from "@/components/tabs/cashflow"
 import { Button } from "@/components/ui/button"
@@ -17,6 +18,7 @@ import { dailySpend, monthlySeries, netGroupSum, summarize, type Group } from "@
 import { budgetStatuses, budgetTotals } from "@/lib/budgets"
 import { currentMonth, daysInMonth, monthsBetween, presetRange, todayYmd } from "@/lib/dates"
 import { formatCompact, formatMoney, formatPercent, formatShortMonth } from "@/lib/format"
+import { sortRows, toggleSort, type SortState } from "@/lib/table-sort"
 import { categoryName, isForOthers, sourceName } from "@/lib/taxonomy"
 
 /** Distinct hues that read well in both themes. */
@@ -246,9 +248,13 @@ function Overview({ range }: { range: RangeState }) {
 
 const REST_KEY = "__rest__"
 
+type TrendsSortKey = "month" | "spent" | "vsAvg" | "invested"
+
 function Trends() {
   const { lookup } = useAppData()
   const [range, setRange] = usePersistedRange("trends-range", () => ({ preset: "last-6", range: presetRange("last-6") }))
+  const [sort, setSort] = React.useState<SortState<TrendsSortKey>>({ key: "month", direction: "asc" })
+  const handleSort = (key: TrendsSortKey) => setSort((prev) => toggleSort(prev, key, key === "month" ? "asc" : "desc"))
   const { transactions, loading } = useTransactions(range.range)
   const series = monthlySeries(transactions, range.range, lookup)
   const top = netGroupSum(transactions, (t) => t.categoryId, lookup)
@@ -270,6 +276,12 @@ function Trends() {
   // Months before you started tracking would drag the average down, so only months with spending count.
   const active = series.filter((r) => r.total > 0)
   const avg = active.length ? active.reduce((a, r) => a + r.total, 0) / active.length : 0
+  const sortedSeries = sortRows(series, sort, {
+    month: (r) => r.month,
+    spent: (r) => r.total,
+    vsAvg: (r) => (avg && r.total ? (r.total - avg) / avg : null),
+    invested: (r) => r.invested,
+  })
 
   return (
     <div className="flex flex-col gap-4">
@@ -313,14 +325,14 @@ function Trends() {
               <table className="w-full text-sm">
                 <thead className="text-left text-xs text-muted-foreground">
                   <tr>
-                    <th className="py-1.5 font-medium">Month</th>
-                    <th className="py-1.5 text-right font-medium">Spent</th>
-                    <th className="py-1.5 text-right font-medium">vs avg</th>
-                    <th className="py-1.5 text-right font-medium">Invested</th>
+                    <SortableHead className="py-1.5" label="Month" sortKey="month" sort={sort} onSort={handleSort} />
+                    <SortableHead className="py-1.5" label="Spent" sortKey="spent" sort={sort} onSort={handleSort} align="right" />
+                    <SortableHead className="py-1.5" label="vs avg" sortKey="vsAvg" sort={sort} onSort={handleSort} align="right" />
+                    <SortableHead className="py-1.5" label="Invested" sortKey="invested" sort={sort} onSort={handleSort} align="right" />
                   </tr>
                 </thead>
                 <tbody>
-                  {[...series].reverse().map((r) => (
+                  {sortedSeries.map((r) => (
                     <tr key={r.month} className="border-t">
                       <td className="py-2">{formatShortMonth(r.month)}</td>
                       <td className="py-2 text-right">

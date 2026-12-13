@@ -13,6 +13,7 @@ import {
 import { Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts"
 
 import { Kpi, type RangeState } from "@/components/common"
+import { SortableHead } from "@/components/sortable-table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -22,6 +23,7 @@ import { useNavigate } from "@/hooks/use-route"
 import { accountBalances, groupSum, monthlySeries, summarize, type AccountBalance } from "@/lib/analytics"
 import { currentMonth } from "@/lib/dates"
 import { formatCompact, formatDay, formatMoney, formatPercent, formatShortMonth } from "@/lib/format"
+import { sortRows, toggleSort, type SortState } from "@/lib/table-sort"
 import { categoryName, kindOf, subcategoryName } from "@/lib/taxonomy"
 
 const CASHFLOW_COLORS = {
@@ -175,6 +177,8 @@ function BreakdownBarCard({
   )
 }
 
+type CashflowSortKey = "month" | "income" | "spent" | "invested" | "payroll" | "netCashflow" | "savingsRate"
+
 export function CashflowView({ range }: { range: RangeState }) {
   const { config, lookup } = useAppData()
   const navigate = useNavigate()
@@ -186,6 +190,8 @@ export function CashflowView({ range }: { range: RangeState }) {
   const { transactions: allTxns, loading: allLoading } = useTransactions(allRange)
   const { transactions: rangeTxns, loading: rangeLoading } = useTransactions(range.range)
   const [chartMode, setChartMode] = React.useState<"compare" | "allocation">("compare")
+  const [sort, setSort] = React.useState<SortState<CashflowSortKey>>({ key: "month", direction: "asc" })
+  const handleSort = (key: CashflowSortKey) => setSort((prev) => toggleSort(prev, key, key === "month" ? "asc" : "desc"))
 
   const balances = React.useMemo(() => accountBalances(config.sources, allTxns, lookup), [config.sources, allTxns, lookup])
   const liquidAccounts = React.useMemo(
@@ -198,6 +204,30 @@ export function CashflowView({ range }: { range: RangeState }) {
   const s = React.useMemo(() => summarize(rangeTxns, lookup), [rangeTxns, lookup])
   const series = React.useMemo(() => monthlySeries(rangeTxns, range.range, lookup), [rangeTxns, range.range, lookup])
   const hasPayroll = s.payrollInvested > 0
+
+  const cashflowRows = React.useMemo(
+    () =>
+      series.map((r) => {
+        const rawSr = r.income >= 1000 ? (r.income - r.total) / r.income : null
+        const rowSavingsRate = rawSr !== null && rawSr >= -2 ? rawSr : null
+        return { ...r, savingsRate: rowSavingsRate }
+      }),
+    [series]
+  )
+
+  const sortedCashflowRows = React.useMemo(
+    () =>
+      sortRows(cashflowRows, sort, {
+        month: (r) => r.month,
+        income: (r) => r.income,
+        spent: (r) => r.total,
+        invested: (r) => r.bankInvested,
+        payroll: (r) => r.payrollInvested,
+        netCashflow: (r) => r.netCashflow,
+        savingsRate: (r) => r.savingsRate,
+      }),
+    [cashflowRows, sort]
+  )
 
   const chartData = React.useMemo(
     () =>
@@ -393,38 +423,34 @@ export function CashflowView({ range }: { range: RangeState }) {
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-muted-foreground">
               <tr>
-                <th className="py-2 font-medium">Month</th>
-                <th className="py-2 text-right font-medium">Inflow</th>
-                <th className="py-2 text-right font-medium">Spent</th>
-                <th className="py-2 text-right font-medium">Invested</th>
-                {hasPayroll && <th className="py-2 text-right font-medium">EPF / NPS</th>}
-                <th className="py-2 text-right font-medium">Net cashflow</th>
-                <th className="py-2 text-right font-medium">Savings %</th>
+                <SortableHead label="Month" sortKey="month" sort={sort} onSort={handleSort} />
+                <SortableHead label="Inflow" sortKey="income" sort={sort} onSort={handleSort} align="right" />
+                <SortableHead label="Spent" sortKey="spent" sort={sort} onSort={handleSort} align="right" />
+                <SortableHead label="Invested" sortKey="invested" sort={sort} onSort={handleSort} align="right" />
+                {hasPayroll && <SortableHead label="EPF / NPS" sortKey="payroll" sort={sort} onSort={handleSort} align="right" />}
+                <SortableHead label="Net cashflow" sortKey="netCashflow" sort={sort} onSort={handleSort} align="right" />
+                <SortableHead label="Savings %" sortKey="savingsRate" sort={sort} onSort={handleSort} align="right" />
               </tr>
             </thead>
             <tbody>
-              {[...series].reverse().map((r) => {
-                const rawSr = r.income >= 1000 ? (r.income - r.total) / r.income : null
-                const sr = rawSr !== null && rawSr >= -2 ? rawSr : null
-                return (
-                  <tr
-                    key={r.month}
-                    onClick={() => navigate("transactions", "list", { from: r.month, to: r.month })}
-                    className="cursor-pointer border-t hover:bg-muted/40"
-                  >
-                    <td className="py-2 font-medium">{formatShortMonth(r.month)}</td>
-                    <td className="py-2 text-right text-positive tabular-nums">{r.income ? formatMoney(r.income) : "—"}</td>
-                    <td className="py-2 text-right tabular-nums">{formatMoney(r.total)}</td>
-                    <td className="py-2 text-right text-bonus tabular-nums">{r.bankInvested ? formatMoney(r.bankInvested) : "—"}</td>
-                    {hasPayroll && <td className="py-2 text-right text-muted-foreground tabular-nums">{r.payrollInvested ? formatMoney(r.payrollInvested) : "—"}</td>}
-                    <td className={cn("py-2 text-right font-medium tabular-nums", r.netCashflow >= 0 ? "text-positive" : "text-destructive")}>
-                      {r.netCashflow >= 0 ? "+" : "−"}
-                      {formatMoney(Math.abs(r.netCashflow))}
-                    </td>
-                    <td className="py-2 text-right text-xs text-muted-foreground tabular-nums">{sr !== null ? formatPercent(sr) : "—"}</td>
-                  </tr>
-                )
-              })}
+              {sortedCashflowRows.map((r) => (
+                <tr
+                  key={r.month}
+                  onClick={() => navigate("transactions", "list", { from: r.month, to: r.month })}
+                  className="cursor-pointer border-t hover:bg-muted/40"
+                >
+                  <td className="py-2 font-medium">{formatShortMonth(r.month)}</td>
+                  <td className="py-2 text-right text-positive tabular-nums">{r.income ? formatMoney(r.income) : "—"}</td>
+                  <td className="py-2 text-right tabular-nums">{formatMoney(r.total)}</td>
+                  <td className="py-2 text-right text-bonus tabular-nums">{r.bankInvested ? formatMoney(r.bankInvested) : "—"}</td>
+                  {hasPayroll && <td className="py-2 text-right text-muted-foreground tabular-nums">{r.payrollInvested ? formatMoney(r.payrollInvested) : "—"}</td>}
+                  <td className={cn("py-2 text-right font-medium tabular-nums", r.netCashflow >= 0 ? "text-positive" : "text-destructive")}>
+                    {r.netCashflow >= 0 ? "+" : "−"}
+                    {formatMoney(Math.abs(r.netCashflow))}
+                  </td>
+                  <td className="py-2 text-right text-xs text-muted-foreground tabular-nums">{r.savingsRate !== null ? formatPercent(r.savingsRate) : "—"}</td>
+                </tr>
+              ))}
               <tr className="border-t-2 font-semibold">
                 <td className="py-2.5">Total</td>
                 <td className="py-2.5 text-right text-positive tabular-nums">{formatMoney(s.income)}</td>
