@@ -13,6 +13,7 @@
     "test": "vitest run",
     "data:init": "node scripts/init-data.mjs",
     "data:sync": "node scripts/sync-data.mjs",
+    "reconcile": "node scripts/reconcile.mjs",
     "migrate:hisab-kitab": "node scripts/migrate-hisab-kitab.mjs"
   },
   "dependencies": {

@@ -1,0 +1,24 @@
+[project]
+name = "expen-saur-reconcile"
+version = "0.1.0"
+description = "Deterministic local statement ingestion, verification, and pluggable-AI reconciliation CLI for Expen-saur"
+requires-python = ">=3.11"
+dependencies = [
+    "pypdf>=5.0.0",
+    "xlrd>=2.0.1",
+    "openpyxl>=3.1.5",
+]
+
+[project.optional-dependencies]
+gmail = [
+    "google-api-python-client>=2.150.0",
+    "google-auth-oauthlib>=1.2.1",
+    "google-auth-httplib2>=0.2.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["reconcile"]
