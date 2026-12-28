@@ -21,6 +21,15 @@ npm run reconcile -- commit 2027-01
 
 # 5. Plug in any external AI resolver script (reads <staging.json>, writes <resolutions.json>)
 npm run reconcile -- run 2027-01 --drop ~/Downloads/expen-saur-drop/2027-01 --ai=cmd:"python3 my_resolver.py"
+
+# 6. Multi-account read-only Gmail API setup & receipt/statement harvest
+npm run reconcile -- gmail setup
+npm run reconcile -- gmail filter-query
+npm run reconcile -- gmail auth primary --label hisab-kitab
+npm run reconcile -- gmail auth finance --dedicated-finance
+npm run reconcile -- gmail fetch 2027-01
+# Or combine with stage / run via --gmail:
+npm run reconcile -- run 2027-01 --gmail --ai=copilot
 ```
 
 ## Supported Drop-Folder Inputs (Content Auto-Detected)

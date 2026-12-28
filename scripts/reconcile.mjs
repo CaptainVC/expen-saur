@@ -10,9 +10,11 @@ const projectDir = resolve(root, "scripts/reconcile")
 const args = process.argv.slice(2)
 
 const hasUv = spawnSync("uv", ["--version"], { stdio: "ignore" }).status === 0
+const wantsGmail = args.includes("gmail") || args.includes("--gmail")
+const uvArgs = ["run", "--project", projectDir, ...(wantsGmail ? ["--extra", "gmail"] : []), "python", "-m", "reconcile", ...args]
 
 const result = hasUv
-  ? spawnSync("uv", ["run", "--project", projectDir, "python", "-m", "reconcile", ...args], {
+  ? spawnSync("uv", uvArgs, {
       cwd: root,
       stdio: "inherit",
     })
