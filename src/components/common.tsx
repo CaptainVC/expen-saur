@@ -48,16 +48,45 @@ export function Money({ value, className, precise }: { value: number; className?
   return <span className={cn("tabular-nums", className)}>{formatMoney(value, precise)}</span>
 }
 
-export function Kpi({ label, value, hint, tone, icon: Icon }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: "positive" | "negative" | "muted"; icon?: React.ComponentType<{ className?: string }> }) {
+export function Kpi({
+  label,
+  value,
+  hint,
+  tone,
+  icon: Icon,
+  valueClassName,
+}: {
+  label: string
+  value: React.ReactNode
+  hint?: React.ReactNode
+  tone?: "positive" | "negative" | "muted"
+  icon?: React.ComponentType<{ className?: string }>
+  valueClassName?: string
+}) {
   return (
     <Card size="sm" className="min-w-0">
       <CardContent className="flex flex-col gap-1">
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          {Icon && <Icon className="size-3.5" />}
-          {label}
+          {Icon && <Icon className="size-3.5 shrink-0" />}
+          <span className="truncate">{label}</span>
         </span>
-        <span className={cn("truncate text-xl font-semibold tabular-nums sm:text-2xl", tone === "positive" && "text-positive", tone === "negative" && "text-deduction", tone === "muted" && "text-muted-foreground")}>{value}</span>
-        {hint && <span className="truncate text-xs text-muted-foreground">{hint}</span>}
+        <span
+          title={typeof value === "string" ? value : undefined}
+          className={cn(
+            "truncate text-xl font-semibold tabular-nums sm:text-2xl",
+            tone === "positive" && "text-positive",
+            tone === "negative" && "text-deduction",
+            tone === "muted" && "text-muted-foreground",
+            valueClassName
+          )}
+        >
+          {value}
+        </span>
+        {hint && (
+          <span title={typeof hint === "string" ? hint : undefined} className="truncate text-xs text-muted-foreground">
+            {hint}
+          </span>
+        )}
       </CardContent>
     </Card>
   )
