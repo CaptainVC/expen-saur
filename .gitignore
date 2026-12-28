@@ -15,8 +15,14 @@ coverage
 # data/ holds config.json, merchants.json, budgets.json and transactions/YYYY-MM.json.
 # It is usually a clone of your private data repo (see README).
 data/
+.reconcile/
 *.personal.json
 backup-*.json
+
+# Python tooling (reconcile CLI)
+scripts/reconcile/.venv/
+__pycache__/
+*.pyc
 
 # Editor directories and files
 .vscode/*
