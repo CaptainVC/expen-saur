@@ -685,7 +685,7 @@ export function TrendsView() {
       ) : (
         <>
           {/* 6-card Executive Longitudinal KPI Strip */}
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <Kpi
               label="Monthly avg spend"
               icon={ReceiptIcon}
@@ -720,6 +720,7 @@ export function TrendsView() {
             <Kpi
               label="Spend range"
               icon={ActivityIcon}
+              valueClassName="text-base tracking-tight sm:text-2xl sm:tracking-normal"
               value={
                 analysis.minMonth && analysis.maxMonth
                   ? `${formatCompact(analysis.minMonth.netSpent)} – ${formatCompact(analysis.maxMonth.netSpent)}`
