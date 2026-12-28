@@ -33,6 +33,8 @@ type Draft = {
   locationId: string
   personId: string
   reimbursed: boolean
+  needsReview: boolean
+  reviewReason: string
   saveMerchant: boolean
 }
 
@@ -58,6 +60,9 @@ function draftFrom(t: Partial<Transaction> | undefined, config: AppConfig, merch
     locationId: t?.locationId ?? "",
     personId: t?.personId ?? "",
     reimbursed: t?.reimbursed ?? false,
+    // When editing an already-flagged transaction, default to clearing the review flag on save unless kept checked.
+    needsReview: t?.id ? false : (t?.needsReview ?? false),
+    reviewReason: t?.reviewReason ?? "",
     saveMerchant: false,
   }
 }
@@ -201,6 +206,11 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
     }
     if (isExpenseKind && d.refund) t.refund = true
     if (isReimb) t.reimbursed = d.reimbursed
+    if (d.needsReview) {
+      t.needsReview = true
+      const reason = d.reviewReason.trim()
+      if (reason) t.reviewReason = reason
+    }
     return t
   }
 
@@ -237,7 +247,9 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
           Save &amp; add another
         </Button>
       )}
-      <Button onClick={() => submit(false)}>{editing ? "Save changes" : "Add"}</Button>
+      <Button onClick={() => submit(false)}>
+        {editing?.needsReview && !d.needsReview ? "Save & mark reviewed" : editing ? "Save changes" : "Add"}
+      </Button>
     </>
   )
 
@@ -250,6 +262,19 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
           submit(false)
         }}
       >
+        {editing?.needsReview && (
+          <div className="grid gap-2 rounded-lg border border-tax/40 bg-tax/10 p-3 text-sm">
+            <div className="font-medium text-tax">Needs review</div>
+            <p className="text-xs text-muted-foreground">{editing.reviewReason || "Verify category, merchant, and details before marking reviewed."}</p>
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={d.needsReview} onChange={(e) => set("needsReview", e.target.checked)} />
+              <span>Keep flagged for review after saving</span>
+            </label>
+            {d.needsReview && (
+              <TextInput placeholder="Why does this need review?" value={d.reviewReason} onChange={(e) => set("reviewReason", e.target.value)} />
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-[1fr_auto] gap-3">
           <FormField label="Amount (₹)">
             <TextInput ref={amountRef} inputMode="decimal" autoFocus placeholder="0" className="h-12 text-2xl font-semibold tabular-nums md:h-12 md:text-2xl" value={d.amount} onChange={(e) => set("amount", e.target.value.replace(/[^\d.,]/g, ""))} />
@@ -609,6 +634,17 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
             <FormField label="Notes">
               <textarea className="min-h-20 rounded-lg border border-input bg-transparent px-2.5 py-2 text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30" value={d.notes} onChange={(e) => set("notes", e.target.value)} />
             </FormField>
+            {!editing?.needsReview && (
+              <div className="grid gap-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={d.needsReview} onChange={(e) => set("needsReview", e.target.checked)} />
+                  <span>Flag for review</span>
+                </label>
+                {d.needsReview && (
+                  <TextInput placeholder="Reason (optional)" value={d.reviewReason} onChange={(e) => set("reviewReason", e.target.value)} />
+                )}
+              </div>
+            )}
           </div>
         )}
 
