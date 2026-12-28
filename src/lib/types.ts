@@ -134,6 +134,10 @@ export type Transaction = {
   reimbursed?: boolean
   /** True when money is coming back (return / refund / cashback) against this transaction's category. */
   refund?: boolean
+  /** Flagged (e.g. during automated ingest) for manual verification in the Review tab. */
+  needsReview?: boolean
+  /** Short explanation shown in the Review tab when `needsReview` is set. */
+  reviewReason?: string
   createdAt: string
   updatedAt: string
 }

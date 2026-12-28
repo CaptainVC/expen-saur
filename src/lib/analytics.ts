@@ -371,6 +371,7 @@ export type TransactionFilter = {
   reimbursement?: ReimbursementFilter
   reimbursementSubcategoryId?: string
   reimbursementSubcategoryIds?: string[]
+  needsReview?: boolean
   minAmount?: number
   maxAmount?: number
 }
@@ -406,6 +407,7 @@ export function filterTransactions(txns: Transaction[], f: TransactionFilter, lo
     if (locSet && !locSet.has(t.locationId ?? NO_LOCATION)) return false
     if (personSet && !personSet.has(t.personId ?? "")) return false
     if (reimbSubSet && !reimbSubSet.has(t.reimbursementSubcategoryId ?? "")) return false
+    if (f.needsReview !== undefined && !!t.needsReview !== f.needsReview) return false
     if (f.minAmount !== undefined && t.amount < f.minAmount) return false
     if (f.maxAmount !== undefined && t.amount > f.maxAmount) return false
     if (f.reimbursement) {
@@ -438,6 +440,7 @@ export function filterTransactions(txns: Transaction[], f: TransactionFilter, lo
         t.payee,
         t.description,
         t.notes,
+        t.reviewReason,
         t.merchantId && lookup.merchants.get(t.merchantId)?.name,
         lookup.categories.get(t.categoryId)?.name,
         t.subcategoryId && lookup.subcategories.get(t.subcategoryId)?.name,
@@ -453,6 +456,49 @@ export function filterTransactions(txns: Transaction[], f: TransactionFilter, lo
     }
     return true
   })
+}
+
+export type ReviewBuckets = {
+  needsReview: Transaction[]
+  pendingReimbursement: Transaction[]
+  missingSubcategory: Transaction[]
+  brokenReferences: Transaction[]
+}
+
+/** Collect transactions requiring manual attention in the Review tab. */
+export function collectReviewBuckets(txns: Transaction[], lookup: Lookup): ReviewBuckets {
+  const needsReview: Transaction[] = []
+  const pendingReimbursement: Transaction[] = []
+  const missingSubcategory: Transaction[] = []
+  const brokenReferences: Transaction[] = []
+
+  const categoriesWithActiveSubs = new Set<string>()
+  for (const s of lookup.subcategories.values()) {
+    if (!s.archived) categoriesWithActiveSubs.add(s.categoryId)
+  }
+
+  for (const t of txns) {
+    if (t.needsReview) needsReview.push(t)
+    if (isReimbursable(t, lookup) && !t.reimbursed) pendingReimbursement.push(t)
+    if (!lookup.categories.has(t.categoryId) || !lookup.sources.has(t.sourceId) || !lookup.types.has(t.typeId)) {
+      brokenReferences.push(t)
+    }
+    const hasSub =
+      !!t.subcategoryId ||
+      (!!t.reimbursementSubcategoryId && (t.categoryId === "non-reimbursable" || !!lookup.categories.get(t.categoryId)?.reimbursable))
+    if (!hasSub && categoriesWithActiveSubs.has(t.categoryId)) {
+      missingSubcategory.push(t)
+    }
+  }
+  return { needsReview, pendingReimbursement, missingSubcategory, brokenReferences }
+}
+
+/** Return a copy of `t` with review flags removed cleanly (no stray undefined keys). */
+export function clearReview(t: Transaction, now = new Date().toISOString()): Transaction {
+  const next: Transaction = { ...t, updatedAt: now }
+  delete next.needsReview
+  delete next.reviewReason
+  return next
 }
 
 export const sortByDateDesc = (txns: Transaction[]) =>

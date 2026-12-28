@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { accountBalances, filterTransactions, monthlySeries, netGroupSum, NO_MERCHANT, summarize } from "../analytics"
+import { accountBalances, clearReview, collectReviewBuckets, filterTransactions, monthlySeries, netGroupSum, NO_MERCHANT, summarize } from "../analytics"
 import { budgetStatuses, budgetTotals } from "../budgets"
 import { defaultConfig } from "../defaults"
 import { findMerchant, suggestMerchants } from "../merchants"
@@ -224,3 +224,33 @@ describe("defaultConfig", () => {
     expect(cfg.subcategories.some((s) => s.id === "street-food-chai" && s.categoryId === "food")).toBe(true)
   })
 })
+
+describe("review queue", () => {
+  it("collects flagged transactions, filters/searches by review reason, and clears review fields cleanly", () => {
+    const flagged = txn({ amount: 629, subcategoryId: "others", categoryId: "shopping", needsReview: true, reviewReason: "Amazon ASSPL — confirm personal vs reimbursable" })
+    const missingSub = txn({ amount: 150, categoryId: "food" })
+    const pendingReimb = txn({ amount: 500, categoryId: "travel", subcategoryId: "cab", reimbursementKind: "reimbursable" })
+    const broken = txn({ amount: 200, categoryId: "deleted-cat" })
+    const clean = txn({ amount: 120, categoryId: "food", subcategoryId: "online-order" })
+
+    const txns = [flagged, missingSub, pendingReimb, broken, clean]
+    const buckets = collectReviewBuckets(txns, lookup)
+
+    expect(buckets.needsReview).toEqual([flagged])
+    expect(buckets.pendingReimbursement).toEqual([pendingReimb])
+    expect(buckets.missingSubcategory).toEqual([missingSub])
+    expect(buckets.brokenReferences).toEqual([broken])
+
+    expect(filterTransactions(txns, { needsReview: true }, lookup)).toEqual([flagged])
+    expect(filterTransactions(txns, { needsReview: false }, lookup)).toHaveLength(4)
+    expect(filterTransactions(txns, { search: "asspl" }, lookup)).toEqual([flagged])
+
+    const resolved = clearReview(flagged, "2026-12-28T12:00:00.000Z")
+    expect(resolved.needsReview).toBeUndefined()
+    expect(resolved.reviewReason).toBeUndefined()
+    expect("needsReview" in resolved).toBe(false)
+    expect("reviewReason" in resolved).toBe(false)
+    expect(resolved.updatedAt).toBe("2026-12-28T12:00:00.000Z")
+  })
+})
+

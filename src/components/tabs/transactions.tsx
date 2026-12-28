@@ -12,12 +12,12 @@ import { Card } from "@/components/ui/card"
 import { useAppData, useTransactions } from "@/hooks/use-data"
 import { rangeFromParams, readStored, sanitizeRange, usePersistedRange, writeStored } from "@/hooks/use-persisted"
 import { routeHref, useNavigate, type Route } from "@/hooks/use-route"
-import { filterTransactions, NO_LOCATION, NO_MERCHANT, sortByDateDesc, summarize, type ReimbursementFilter, type TransactionFilter } from "@/lib/analytics"
+import { clearReview, collectReviewBuckets, filterTransactions, NO_LOCATION, NO_MERCHANT, sortByDateDesc, summarize, type ReimbursementFilter, type TransactionFilter } from "@/lib/analytics"
 import { presetRange } from "@/lib/dates"
 import { formatDay } from "@/lib/format"
 import { suggestMerchants } from "@/lib/merchants"
 import { saveTransaction } from "@/lib/storage/actions"
-import { activeItems, categoryName, isRefund, isReimbursable, kindOf, reimbursementKindOf, reimbursementSubcategoryName, sourceName, subcategoriesFor, subcategoryName, txnTitle, type Lookup } from "@/lib/taxonomy"
+import { activeItems, categoryName, isRefund, kindOf, reimbursementKindOf, reimbursementSubcategoryName, sourceName, subcategoriesFor, subcategoryName, txnTitle, type Lookup } from "@/lib/taxonomy"
 import type { Merchant, Transaction } from "@/lib/types"
 
 const REIMBURSEMENT_FILTER_LABELS: Record<ReimbursementFilter, string> = {
@@ -93,6 +93,11 @@ export function TransactionRow({ t, lookup, onClick, onDuplicate }: { t: Transac
                 non-reimbursable{reimbSub ? ` › ${reimbSub}` : ""}
               </Badge>
             )}
+            {t.needsReview && (
+              <Badge variant="outline" className="h-4 border-tax/40 px-1.5 text-[10px] text-tax">
+                needs review
+              </Badge>
+            )}
           </div>
         </div>
         <Money
@@ -114,6 +119,8 @@ const withoutIdentity = (t: Transaction): Partial<Transaction> => {
   delete copy.id
   delete copy.createdAt
   delete copy.updatedAt
+  delete copy.needsReview
+  delete copy.reviewReason
   return copy
 }
 
@@ -560,20 +567,28 @@ function ListView({ route }: { route: Route }) {
   )
 }
 
-function ReviewView() {
+function ReviewView({
+  range,
+  setRange,
+  transactions,
+}: {
+  range: RangeState
+  setRange: (v: RangeState) => void
+  transactions: Transaction[]
+}) {
   const { lookup, store } = useAppData()
-  const [range, setRange] = usePersistedRange("txns-review", () => ({ preset: "last-3", range: presetRange("last-3") }))
-  const { transactions } = useTransactions(range.range)
+  const { needsReview, pendingReimbursement, missingSubcategory, brokenReferences } = React.useMemo(
+    () => collectReviewBuckets(transactions, lookup),
+    [transactions, lookup]
+  )
 
-  const noSub = transactions.filter((t) => {
-    if (t.subcategoryId) return false
-    if (t.reimbursementSubcategoryId && (t.categoryId === "non-reimbursable" || lookup.categories.get(t.categoryId)?.reimbursable)) return false
-    return lookup.subcategories.size > 0 && [...lookup.subcategories.values()].some((s) => s.categoryId === t.categoryId && !s.archived)
-  })
-  const broken = transactions.filter((t) => !lookup.categories.has(t.categoryId) || !lookup.sources.has(t.sourceId) || !lookup.types.has(t.typeId))
-  const pending = transactions.filter((t) => isReimbursable(t, lookup) && !t.reimbursed)
-
-  const section = (title: string, description: string, items: Transaction[], action?: (t: Transaction) => React.ReactNode) => (
+  const section = (
+    title: string,
+    description: string,
+    items: Transaction[],
+    action?: (t: Transaction) => React.ReactNode,
+    showReason = false
+  ) => (
     <section className="flex flex-col gap-2">
       <div>
         <h3 className="font-medium">
@@ -582,7 +597,7 @@ function ReviewView() {
         <p className="text-xs text-muted-foreground">{description}</p>
       </div>
       {items.length ? (
-        <ReviewList items={items} lookup={lookup} action={action} />
+        <ReviewList items={items} lookup={lookup} action={action} showReason={showReason} />
       ) : (
         <p className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">Nothing to review.</p>
       )}
@@ -592,29 +607,55 @@ function ReviewView() {
   return (
     <div className="flex flex-col gap-6">
       <RangePicker value={range} onChange={setRange} />
-      {section("Awaiting reimbursement", "Reimbursable expenses not yet paid back.", pending, (t) => (
+      {section(
+        "Needs review",
+        "Flagged during import or manual entry for confirmation.",
+        needsReview,
+        (t) => (
+          <Button size="sm" variant="outline" onClick={() => void saveTransaction(store, clearReview(t), t).catch(() => {})}>
+            Mark reviewed
+          </Button>
+        ),
+        true
+      )}
+      {section("Awaiting reimbursement", "Reimbursable expenses not yet paid back.", pendingReimbursement, (t) => (
         <Button size="sm" variant="outline" onClick={() => void saveTransaction(store, { ...t, reimbursed: true, updatedAt: new Date().toISOString() }, t).catch(() => {})}>
           Mark reimbursed
         </Button>
       ))}
-      {section("Missing subcategory", "The category has subcategories but none was picked.", noSub)}
-      {broken.length > 0 && section("Broken references", "Type, category or payment source no longer exists in your configuration.", broken)}
+      {section("Missing subcategory", "The category has subcategories but none was picked.", missingSubcategory)}
+      {brokenReferences.length > 0 && section("Broken references", "Type, category or payment source no longer exists in your configuration.", brokenReferences)}
     </div>
   )
 }
 
-function ReviewList({ items, lookup, action }: { items: Transaction[]; lookup: Lookup; action?: (t: Transaction) => React.ReactNode }) {
+function ReviewList({
+  items,
+  lookup,
+  action,
+  showReason = false,
+}: {
+  items: Transaction[]
+  lookup: Lookup
+  action?: (t: Transaction) => React.ReactNode
+  showReason?: boolean
+}) {
   const editor = useTxnEditor()
   return (
     <Card size="sm" className="gap-0 py-1">
       <div className="px-2">
         {sortByDateDesc(items).map((t) => (
-          <div key={t.id} className="flex items-center gap-2">
-            <div className="min-w-0 flex-1">
-              <TransactionRow t={t} lookup={lookup} onClick={() => editor.open(t)} />
+          <div key={t.id} className="flex flex-col">
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <TransactionRow t={t} lookup={lookup} onClick={() => editor.open(t)} />
+              </div>
+              <span className="hidden text-xs text-muted-foreground sm:block">{t.date}</span>
+              {action?.(t)}
             </div>
-            <span className="hidden text-xs text-muted-foreground sm:block">{t.date}</span>
-            {action?.(t)}
+            {showReason && t.reviewReason && (
+              <p className="pb-2 pl-13 text-xs text-tax">{t.reviewReason}</p>
+            )}
           </div>
         ))}
       </div>
@@ -625,17 +666,20 @@ function ReviewList({ items, lookup, action }: { items: Transaction[]; lookup: L
 export function TransactionsTab({ route }: { route: Route }) {
   const navigate = useNavigate()
   const sub = route.sub === "review" ? "review" : "list"
+  const [reviewRange, setReviewRange] = usePersistedRange("txns-review", () => ({ preset: "last-3", range: presetRange("last-3") }))
+  const { transactions: reviewTxns } = useTransactions(reviewRange.range)
+  const flaggedCount = React.useMemo(() => reviewTxns.filter((t) => t.needsReview).length, [reviewTxns])
   return (
     <div className="flex flex-col gap-4">
       <SubTabs
         tabs={[
           { value: "list", label: "All transactions" },
-          { value: "review", label: "Review" },
+          { value: "review", label: flaggedCount > 0 ? `Review (${flaggedCount})` : "Review" },
         ]}
         value={sub}
         onChange={(v) => navigate("transactions", v)}
       />
-      {sub === "list" ? <ListView key={route.params.toString()} route={route} /> : <ReviewView />}
+      {sub === "list" ? <ListView key={route.params.toString()} route={route} /> : <ReviewView range={reviewRange} setRange={setReviewRange} transactions={reviewTxns} />}
     </div>
   )
 }
