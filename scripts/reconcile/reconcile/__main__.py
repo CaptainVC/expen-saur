@@ -18,6 +18,8 @@ from pathlib import Path
 from reconcile.ai_boundary import resolve_none, run_external_ai_resolver, write_staging_artifacts
 from reconcile.commit import commit_stage
 from reconcile.engine import bootstrap_rules, build_staging_bundle
+from reconcile.gmail_fetch import authorize_profile, fetch_month_gmail, list_labels, print_setup_guide
+from reconcile.gmail_parsers import recommended_gmail_filter_query
 from reconcile.loader import load_data_context, resolve_data_dir, write_json
 from reconcile.parsers import load_drop_folder
 from reconcile.validator import account_balances, format_parity_report, validate_transactions
@@ -66,6 +68,13 @@ def cmd_stage(args: argparse.Namespace) -> int:
     data_dir = resolve_data_dir(args.data)
     drop_dir = _default_drop_dir(args.month, args.drop)
     sdir = _stage_dir(args.month, args.stage_dir)
+
+    if getattr(args, "gmail", False):
+        g_res = fetch_month_gmail(args.month, drop_dir, profile=getattr(args, "gmail_profile", None))
+        print(
+            f"Gmail harvested: {g_res['receipts_extracted']} receipt(s), "
+            f"{len(g_res['attachments_saved'])} attachment(s) from {g_res['profiles_scanned']}"
+        )
 
     ctx = load_data_context(data_dir)
     drop = load_drop_folder(drop_dir, ctx, target_month=args.month)
@@ -122,6 +131,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     drop_dir = _default_drop_dir(args.month, args.drop)
     sdir = _stage_dir(args.month, args.stage_dir)
 
+    if getattr(args, "gmail", False):
+        g_res = fetch_month_gmail(args.month, drop_dir, profile=getattr(args, "gmail_profile", None))
+        print(
+            f"Gmail harvested: {g_res['receipts_extracted']} receipt(s), "
+            f"{len(g_res['attachments_saved'])} attachment(s) from {g_res['profiles_scanned']}"
+        )
+
     ctx = load_data_context(data_dir)
     drop = load_drop_folder(drop_dir, ctx, target_month=args.month)
     bundle = build_staging_bundle(args.month, ctx, drop, drop_dir=drop_dir)
@@ -156,6 +172,56 @@ def cmd_run(args: argparse.Namespace) -> int:
     return cmd_commit(commit_args)
 
 
+def cmd_gmail_setup(_args: argparse.Namespace) -> int:
+    print(print_setup_guide())
+    return 0
+
+
+def cmd_gmail_filter_query(_args: argparse.Namespace) -> int:
+    print(recommended_gmail_filter_query())
+    return 0
+
+
+def cmd_gmail_auth(args: argparse.Namespace) -> int:
+    senders = [s.strip() for s in args.senders.split(",") if s.strip()] if args.senders else None
+    info = authorize_profile(
+        args.profile,
+        label=args.label,
+        dedicated_finance=args.dedicated_finance,
+        senders=senders,
+        no_browser=args.no_browser,
+    )
+    print(f"Authorized Gmail profile '{info['profile']}' ({info['email']}) [read-only]")
+    print(f"  Label filter      : {info['label'] or '(none)'}")
+    print(f"  Dedicated finance : {info['dedicated_finance']}")
+    if info["user_labels_if_unmatched"]:
+        print("  Warning: requested label was not found. Available user labels:")
+        for lb in info["user_labels_if_unmatched"]:
+            print(f"    - {lb}")
+    return 0
+
+
+def cmd_gmail_labels(args: argparse.Namespace) -> int:
+    labels = list_labels(args.profile)
+    for lb in labels:
+        if lb["type"] == "user" or args.all:
+            print(f"  {lb['name']} ({lb['id']})")
+    return 0
+
+
+def cmd_gmail_fetch(args: argparse.Namespace) -> int:
+    drop_dir = _default_drop_dir(args.month, args.drop)
+    res = fetch_month_gmail(args.month, drop_dir, profile=args.profile)
+    print(f"Gmail fetch complete for {res['month']}:")
+    for prof, cnt in res["profiles_scanned"].items():
+        print(f"  Profile '{prof}': {cnt} message(s) scanned")
+    print(f"  Receipts extracted : {res['receipts_extracted']} -> {res['bundle_path']}")
+    print(f"  Attachments saved  : {len(res['attachments_saved'])}")
+    for fn in res["attachments_saved"]:
+        print(f"    - {fn}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="reconcile", description="Expen-saur monthly statement reconciliation CLI")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -173,6 +239,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_stage.add_argument("--drop", help="Drop folder path (default: ~/Downloads/expen-saur-drop/<month>)")
     p_stage.add_argument("--data", help="Path to data directory")
     p_stage.add_argument("--stage-dir", help="Custom staging output directory")
+    p_stage.add_argument("--gmail", action="store_true", help="Harvest Gmail receipts & statements into drop folder first")
+    p_stage.add_argument("--gmail-profile", help="Restrict --gmail harvest to one named profile")
     p_stage.set_defaults(func=cmd_stage)
 
     p_commit = sub.add_parser("commit", help="Merge staging.json + resolutions.json into data/transactions/<month>.json")
@@ -190,8 +258,38 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--ai", default="copilot", help="AI resolver mode: none | copilot | cmd:<command>")
     p_run.add_argument("--data", help="Path to data directory")
     p_run.add_argument("--stage-dir", help="Custom staging directory")
+    p_run.add_argument("--gmail", action="store_true", help="Harvest Gmail receipts & statements into drop folder first")
+    p_run.add_argument("--gmail-profile", help="Restrict --gmail harvest to one named profile")
     p_run.add_argument("--dry-run", action="store_true", help="Validate and show parity without writing files")
     p_run.set_defaults(func=cmd_run)
+
+    p_gmail = sub.add_parser("gmail", help="Multi-account read-only Gmail API receipt & statement harvester")
+    gsub = p_gmail.add_subparsers(dest="gmail_cmd", required=True)
+
+    g_setup = gsub.add_parser("setup", help="Print step-by-step free Google Cloud OAuth setup guide")
+    g_setup.set_defaults(func=cmd_gmail_setup)
+
+    g_fq = gsub.add_parser("filter-query", help="Print up-to-date Gmail Filter From query for finance receipts")
+    g_fq.set_defaults(func=cmd_gmail_filter_query)
+
+    g_auth = gsub.add_parser("auth", help="Authorize a Gmail profile (gmail.readonly only)")
+    g_auth.add_argument("profile", help="Profile name, e.g. 'primary' or 'finance'")
+    g_auth.add_argument("--label", help="Restrict scanning strictly to this Gmail label (e.g. hisab-kitab)")
+    g_auth.add_argument("--dedicated-finance", action="store_true", help="Mark this mailbox as a dedicated finance-only Gmail account")
+    g_auth.add_argument("--senders", help="Optional comma-separated sender domains allowlist")
+    g_auth.add_argument("--no-browser", action="store_true", help="Print OAuth URL instead of auto-opening default browser")
+    g_auth.set_defaults(func=cmd_gmail_auth)
+
+    g_labels = gsub.add_parser("labels", help="List user labels on an authorized Gmail profile")
+    g_labels.add_argument("profile", help="Profile name")
+    g_labels.add_argument("--all", action="store_true", help="Include system labels")
+    g_labels.set_defaults(func=cmd_gmail_labels)
+
+    g_fetch = gsub.add_parser("fetch", help="Fetch receipts & statement attachments for a month into drop folder")
+    g_fetch.add_argument("month", help="Target month YYYY-MM")
+    g_fetch.add_argument("--profile", help="Fetch only this profile (default: all configured profiles)")
+    g_fetch.add_argument("--drop", help="Drop folder path (default: ~/Downloads/expen-saur-drop/<month>)")
+    g_fetch.set_defaults(func=cmd_gmail_fetch)
 
     return p
 
