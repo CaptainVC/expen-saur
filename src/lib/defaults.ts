@@ -34,6 +34,7 @@ const categories: Category[] = [
   { id: "housing", typeId: "expense", name: "Housing" },
   { id: "food", typeId: "expense", name: "Food" },
   { id: "health", typeId: "expense", name: "Health" },
+  { id: "fitness", typeId: "expense", name: "Sports & Fitness" },
   { id: "subscriptions", typeId: "expense", name: "Subscriptions & Recharges" },
   { id: "education", typeId: "expense", name: "Education & Learning" },
   { id: "entertainment", typeId: "expense", name: "Entertainment" },
@@ -91,11 +92,15 @@ const subcategories: Subcategory[] = [
   ...subs("health", [
     ["medicines", "Medicines"],
     ["supplements", "Supplements"],
-    ["gym", "Gym"],
     ["lab-test", "Lab Test"],
     ["consultation", "Consultation"],
     ["treatments", "Treatments"],
     ["health-insurance", "Insurance"],
+  ]),
+  ...subs("fitness", [
+    ["gym", "Gym"],
+    ["sports", "Sports"],
+    ["sports-gear", "Sports Equipment"],
   ]),
   ...subs("subscriptions", [
     ["ai-subscription", "AI Subscription"],
@@ -113,7 +118,6 @@ const subcategories: Subcategory[] = [
   ]),
   ...subs("entertainment", [
     ["cinema", "Cinema"],
-    ["sports", "Sports"],
     ["party", "Party"],
     ["video-games", "Video Games"],
   ]),
@@ -141,7 +145,6 @@ const subcategories: Subcategory[] = [
     ["footwear", "Footwear"],
     ["electronics", "Electronics"],
     ["home-kitchen", "Home & Kitchen"],
-    ["sports-gear", "Sports Gear"],
     ["toys-collectibles", "Toys & Collectibles"],
     ["travel-luggage", "Travel & Luggage"],
     ["stationery-supplies", "Stationery & Supplies"],

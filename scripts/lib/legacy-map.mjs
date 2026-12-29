@@ -49,8 +49,8 @@ export const SUBCATEGORY_MAP = {
   HEALTH_MEDICINES: ["health", "medicines"],
   HEALTH_TESTS: ["health", "lab-test"],
   HEALTH_INSURANCE: ["health", "health-insurance"],
-  SPORTS_GYM: ["health", "gym"],
-  SPORTS_EQUIPMENT: ["shopping", "sports-gear"],
+  SPORTS_GYM: ["fitness", "gym"],
+  SPORTS_EQUIPMENT: ["fitness", "sports-gear"],
   PERSONAL_HAIRCUT: ["shopping", "personal-care"],
 }
 
@@ -65,7 +65,7 @@ export const CATEGORY_MAP = {
   RECHARGES: ["subscriptions"],
   SHOPPING: ["shopping"],
   HEALTHCARE: ["health"],
-  SPORTS: ["entertainment", "sports"],
+  SPORTS: ["fitness", "sports"],
   PERSONAL_CARE: ["shopping", "personal-care"],
 }
 
