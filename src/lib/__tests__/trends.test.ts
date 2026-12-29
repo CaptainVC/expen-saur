@@ -13,7 +13,7 @@ const merchants: Merchant[] = [
   {
     id: "gym-pro",
     name: "Gym Pro",
-    categoryId: "health",
+    categoryId: "fitness",
     subcategoryId: "gym",
   },
   {
@@ -60,7 +60,7 @@ describe("trends analytics", () => {
     txn({
       date: "2026-09-03",
       amount: 1500,
-      categoryId: "health",
+      categoryId: "fitness",
       subcategoryId: "gym",
       merchantId: "gym-pro",
     }),
@@ -95,7 +95,7 @@ describe("trends analytics", () => {
     txn({
       date: "2026-10-04",
       amount: 1500,
-      categoryId: "health",
+      categoryId: "fitness",
       subcategoryId: "gym",
       merchantId: "gym-pro",
     }),
@@ -143,7 +143,7 @@ describe("trends analytics", () => {
     txn({
       date: "2026-11-04",
       amount: 1500,
-      categoryId: "health",
+      categoryId: "fitness",
       subcategoryId: "gym",
       merchantId: "gym-pro",
     }),
@@ -184,7 +184,7 @@ describe("trends analytics", () => {
     txn({
       date: "2026-12-04",
       amount: 1500,
-      categoryId: "health",
+      categoryId: "fitness",
       subcategoryId: "gym",
       merchantId: "gym-pro",
     }),

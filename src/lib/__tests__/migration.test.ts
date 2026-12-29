@@ -15,12 +15,17 @@ describe("hisab-kitab migration", () => {
       ["Any", { category: "FOOD_DINING", subcategory: "FOOD_DINEIN" }],
       ["Any", { category: "TRANSPORT", subcategory: "TRANSPORT_FUEL" }],
       ["Any", { category: "SPORTS", subcategory: "SPORTS_BADMINTON" }],
+      ["Any", { category: "SPORTS", subcategory: "SPORTS_GYM" }],
+      ["Any", { category: "SPORTS", subcategory: "SPORTS_EQUIPMENT" }],
     ] as const
     for (const [name, def] of samples) {
       const [cat, sub] = mapLegacy(name, def) as [string, string?]
       expect(cats.has(cat)).toBe(true)
       if (sub) expect(subs.get(sub)).toBe(cat)
     }
+    expect(mapLegacy("Any", { category: "SPORTS", subcategory: "SPORTS_GYM" })).toEqual(["fitness", "gym"])
+    expect(mapLegacy("Any", { category: "SPORTS", subcategory: "SPORTS_EQUIPMENT" })).toEqual(["fitness", "sports-gear"])
+    expect(mapLegacy("Any", { category: "SPORTS", subcategory: "SPORTS_BADMINTON" })).toEqual(["fitness", "sports"])
   })
 
   it("lets private rules override the built-in mapping", () => {
