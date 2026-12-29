@@ -13,11 +13,11 @@ import { useAppData, useTransactions } from "@/hooks/use-data"
 import { rangeFromParams, readStored, sanitizeRange, usePersistedRange, writeStored } from "@/hooks/use-persisted"
 import { routeHref, useNavigate, type Route } from "@/hooks/use-route"
 import { clearReview, collectReviewBuckets, filterTransactions, NO_LOCATION, NO_MERCHANT, sortByDateDesc, summarize, type ReimbursementFilter, type TransactionFilter } from "@/lib/analytics"
-import { presetRange } from "@/lib/dates"
-import { formatDay } from "@/lib/format"
+import { isMonth, isYmd, presetRange } from "@/lib/dates"
+import { formatDay, formatShortMonth } from "@/lib/format"
 import { suggestMerchants } from "@/lib/merchants"
 import { saveTransaction } from "@/lib/storage/actions"
-import { activeItems, categoryName, isRefund, kindOf, reimbursementKindOf, reimbursementSubcategoryName, sourceName, subcategoriesFor, subcategoryName, txnTitle, type Lookup } from "@/lib/taxonomy"
+import { activeItems, categoryName, isRefund, kindOf, reimbursementKindOf, reimbursementSubcategoryName, sourceName, subcategoriesFor, subcategoryName, txnTitle, typeName, type Lookup } from "@/lib/taxonomy"
 import type { Merchant, Transaction } from "@/lib/types"
 
 const REIMBURSEMENT_FILTER_LABELS: Record<ReimbursementFilter, string> = {
@@ -312,7 +312,8 @@ function MerchantMultiSelect({ merchants, selected, onChange, lookup }: { mercha
 
 function FilterBar({ filter, onChange, lookup }: { filter: TransactionFilter; onChange: (f: TransactionFilter) => void; lookup: Lookup }) {
   const { config, merchants } = useAppData()
-  const categories = filter.typeId ? config.categories.filter((c) => c.typeId === filter.typeId) : config.categories
+  const activeTypeIds = filter.typeIds?.length ? filter.typeIds : filter.typeId ? [filter.typeId] : []
+  const categories = activeTypeIds.length ? config.categories.filter((c) => activeTypeIds.includes(c.typeId)) : config.categories
   const subcategories = filter.categoryId ? subcategoriesFor(config, filter.categoryId, filter.subcategoryId) : []
   const selectedMerchants = filter.merchantIds ?? (filter.merchantId ? [filter.merchantId] : [])
   const selectedTags = React.useMemo(() => filter.tags ?? (filter.tag ? [filter.tag] : []), [filter.tags, filter.tag])
@@ -339,7 +340,11 @@ function FilterBar({ filter, onChange, lookup }: { filter: TransactionFilter; on
         />
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <NativeSelect aria-label="Type" value={filter.typeId ?? ""} onChange={(e) => onChange({ ...filter, typeId: e.target.value || undefined, categoryId: undefined, subcategoryId: undefined })}>
+        <NativeSelect
+          aria-label="Type"
+          value={filter.typeId ?? (filter.typeIds?.length === 1 ? filter.typeIds[0] : "")}
+          onChange={(e) => onChange({ ...filter, typeId: e.target.value || undefined, typeIds: undefined, categoryId: undefined, subcategoryId: undefined })}
+        >
           <option value="">All types</option>
           {config.types.map((t) => (
             <option key={t.id} value={t.id}>
@@ -405,6 +410,51 @@ function FilterBar({ filter, onChange, lookup }: { filter: TransactionFilter; on
       </div>
       {active.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
+          {filter.typeIds?.map((id) => (
+            <Badge key={id} variant="secondary" className="gap-1">
+              {typeName(id, lookup)}
+              <button
+                type="button"
+                aria-label={`Remove ${typeName(id, lookup)} filter`}
+                onClick={() => {
+                  const next = (filter.typeIds ?? []).filter((x) => x !== id)
+                  onChange({ ...filter, typeId: undefined, typeIds: next.length ? next : undefined })
+                }}
+              >
+                <XIcon className="size-3" />
+              </button>
+            </Badge>
+          ))}
+          {filter.months?.map((m) => (
+            <Badge key={m} variant="secondary" className="gap-1">
+              {formatShortMonth(m)}
+              <button
+                type="button"
+                aria-label={`Remove ${formatShortMonth(m)} filter`}
+                onClick={() => {
+                  const next = (filter.months ?? []).filter((x) => x !== m)
+                  onChange({ ...filter, months: next.length ? next : undefined })
+                }}
+              >
+                <XIcon className="size-3" />
+              </button>
+            </Badge>
+          ))}
+          {filter.dates?.map((d) => (
+            <Badge key={d} variant="secondary" className="gap-1">
+              {formatDay(d)}
+              <button
+                type="button"
+                aria-label={`Remove ${formatDay(d)} filter`}
+                onClick={() => {
+                  const next = (filter.dates ?? []).filter((x) => x !== d)
+                  onChange({ ...filter, dates: next.length ? next : undefined })
+                }}
+              >
+                <XIcon className="size-3" />
+              </button>
+            </Badge>
+          ))}
           {filter.subcategoryId && (
             <Badge variant="secondary" className="gap-1">
               {subcategoryName(filter.subcategoryId, lookup)}
@@ -457,24 +507,33 @@ function FilterBar({ filter, onChange, lookup }: { filter: TransactionFilter; on
 }
 
 function filterFromParams(params: URLSearchParams): TransactionFilter {
+  const typesParam = params.get("types")
+  const typeIds = typesParam ? typesParam.split(",").filter(Boolean) : undefined
   const merchantsParam = params.get("merchants")
   const merchantParam = params.get("merchant")
   const merchantIds = merchantsParam ? merchantsParam.split(",").filter(Boolean) : merchantParam ? [merchantParam] : undefined
   const tagsParam = params.get("tags")
   const tagParam = params.get("tag")
   const tags = tagsParam ? tagsParam.split(",").filter(Boolean) : tagParam ? [tagParam] : undefined
+  const monthsParam = params.get("months")
+  const months = monthsParam ? monthsParam.split(",").filter(isMonth) : undefined
+  const datesParam = params.get("dates")
+  const dates = datesParam ? datesParam.split(",").filter(isYmd) : undefined
   return {
     search: params.get("q") ?? undefined,
     merchantIds: merchantIds?.length ? merchantIds : undefined,
     categoryId: params.get("category") ?? undefined,
     subcategoryId: params.get("subcategory") ?? undefined,
     sourceId: params.get("source") ?? undefined,
-    typeId: params.get("type") ?? undefined,
+    typeId: !typeIds?.length ? (params.get("type") ?? undefined) : undefined,
+    typeIds: typeIds?.length ? typeIds : undefined,
     locationId: params.get("location") ?? undefined,
     personId: params.get("person") ?? undefined,
     tags: tags?.length ? tags : undefined,
     reimbursement: (params.get("reimbursement") as ReimbursementFilter | null) ?? undefined,
     reimbursementSubcategoryId: params.get("reimbursementSub") ?? undefined,
+    months: months?.length ? months : undefined,
+    dates: dates?.length ? dates : undefined,
   }
 }
 
@@ -486,7 +545,8 @@ function listParamsFromState(range: RangeState, filter: TransactionFilter): Reco
     from: range.preset === "custom" ? range.range.from : undefined,
     to: range.preset === "custom" ? range.range.to : undefined,
     q: filter.search || undefined,
-    type: filter.typeId,
+    type: !filter.typeIds?.length ? filter.typeId : undefined,
+    types: filter.typeIds?.length ? filter.typeIds.join(",") : undefined,
     category: filter.categoryId,
     subcategory: filter.subcategoryId,
     source: filter.sourceId,
@@ -496,6 +556,8 @@ function listParamsFromState(range: RangeState, filter: TransactionFilter): Reco
     reimbursementSub: filter.reimbursementSubcategoryId,
     person: filter.personId,
     tags: tags?.length ? tags.join(",") : undefined,
+    months: filter.months?.length ? filter.months.join(",") : undefined,
+    dates: filter.dates?.length ? filter.dates.join(",") : undefined,
   }
 }
 

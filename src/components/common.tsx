@@ -1,6 +1,6 @@
 import * as React from "react"
 import { cn } from "cn"
-import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react"
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -55,6 +55,9 @@ export function Kpi({
   tone,
   icon: Icon,
   valueClassName,
+  active,
+  dimmed,
+  onClick,
 }: {
   label: string
   value: React.ReactNode
@@ -62,13 +65,25 @@ export function Kpi({
   tone?: "positive" | "negative" | "muted"
   icon?: React.ComponentType<{ className?: string }>
   valueClassName?: string
+  active?: boolean
+  dimmed?: boolean
+  onClick?: () => void
 }) {
-  return (
-    <Card size="sm" className="min-w-0">
+  const card = (
+    <Card
+      size="sm"
+      className={cn(
+        "h-full min-w-0 transition-all",
+        onClick && "hover:bg-muted/30 hover:ring-foreground/25",
+        active && "bg-primary/8 ring-2 ring-primary hover:bg-primary/12 hover:ring-primary",
+        dimmed && "opacity-55 hover:opacity-90"
+      )}
+    >
       <CardContent className="flex flex-col gap-1">
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           {Icon && <Icon className="size-3.5 shrink-0" />}
           <span className="truncate">{label}</span>
+          {active && <CheckIcon className="ml-auto size-3.5 shrink-0 text-primary" />}
         </span>
         <span
           title={typeof value === "string" ? value : undefined}
@@ -89,6 +104,17 @@ export function Kpi({
         )}
       </CardContent>
     </Card>
+  )
+  if (!onClick) return card
+  return (
+    <button
+      type="button"
+      aria-pressed={!!active}
+      onClick={onClick}
+      className="min-w-0 cursor-pointer rounded-xl text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      {card}
+    </button>
   )
 }
 
