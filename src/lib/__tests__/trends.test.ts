@@ -410,4 +410,115 @@ describe("trends analytics", () => {
     expect(catUp?.title).toContain("surged")
     expect(catUp?.title).not.toContain("+1400%")
   })
+
+  it("nets categorized refunds in recurring commitments and separates merchant categories", () => {
+    const storeMerchants: Merchant[] = [
+      ...merchants,
+      { id: "souled-store", name: "The Souled Store" },
+    ]
+    const storeLookup = buildLookup(defaultConfig(), storeMerchants)
+    const decOnly: Transaction[] = [
+      // One-off clothes purchases + partial/full refunds at the same merchant as a recurring membership
+      txn({
+        date: "2026-12-02",
+        amount: 1618.92,
+        categoryId: "shopping",
+        subcategoryId: "clothes",
+        merchantId: "souled-store",
+      }),
+      txn({
+        date: "2026-12-02",
+        amount: 179.08,
+        categoryId: "subscriptions",
+        subcategoryId: "memberships",
+        merchantId: "souled-store",
+        tags: ["online", "recurring"],
+      }),
+      txn({
+        date: "2026-12-06",
+        amount: 1618.92,
+        categoryId: "shopping",
+        subcategoryId: "clothes",
+        merchantId: "souled-store",
+        refund: true,
+      }),
+      txn({
+        date: "2026-12-21",
+        amount: 11154,
+        categoryId: "shopping",
+        subcategoryId: "clothes",
+        merchantId: "souled-store",
+      }),
+      txn({
+        date: "2026-12-28",
+        amount: 7106.02,
+        categoryId: "shopping",
+        subcategoryId: "clothes",
+        merchantId: "souled-store",
+        refund: true,
+      }),
+      // Recurring subscription with partial refund in the same month
+      txn({
+        date: "2026-12-05",
+        amount: 1999,
+        categoryId: "subscriptions",
+        subcategoryId: "ai-subscription",
+        merchantId: "ai-sub",
+        tags: ["recurring"],
+      }),
+      txn({
+        date: "2026-12-07",
+        amount: 500,
+        categoryId: "subscriptions",
+        subcategoryId: "ai-subscription",
+        merchantId: "ai-sub",
+        refund: true,
+      }),
+      // Fully refunded recurring item should be excluded
+      txn({
+        date: "2026-12-03",
+        amount: 1500,
+        categoryId: "health",
+        subcategoryId: "gym",
+        merchantId: "gym-pro",
+        tags: ["recurring"],
+      }),
+      txn({
+        date: "2026-12-08",
+        amount: 1500,
+        categoryId: "health",
+        subcategoryId: "gym",
+        merchantId: "gym-pro",
+        refund: true,
+      }),
+    ]
+
+    const res = computeTrendsAnalysis({
+      transactions: decOnly,
+      budgets: [],
+      range: { from: "2026-12", to: "2026-12" },
+      lookup: storeLookup,
+      excludeCurrentPartial: false,
+      now: new Date("2026-12-29T12:00:00Z"),
+    })
+
+    const souledItems = res.recurring.filter(
+      (r) => r.merchantId === "souled-store"
+    )
+    expect(souledItems).toHaveLength(1)
+    expect(souledItems[0]).toMatchObject({
+      categoryId: "subscriptions",
+      subcategoryId: "memberships",
+      typicalAmount: 179.08,
+      totalAmount: 179.08,
+    })
+
+    const aiItem = res.recurring.find((r) => r.merchantId === "ai-sub")
+    expect(aiItem).toMatchObject({
+      typicalAmount: 1499,
+      totalAmount: 1499,
+    })
+
+    expect(res.recurring.find((r) => r.merchantId === "gym-pro")).toBeUndefined()
+  })
 })

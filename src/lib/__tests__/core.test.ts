@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { accountBalances, clearReview, collectReviewBuckets, filterTransactions, monthlySeries, netGroupSum, NO_MERCHANT, summarize } from "../analytics"
 import { budgetStatuses, budgetTotals } from "../budgets"
 import { defaultConfig } from "../defaults"
-import { findMerchant, suggestMerchants } from "../merchants"
+import { findMerchant, merchantStats, repeatPayees, suggestMerchants } from "../merchants"
 import { buildLookup, validateConfig } from "../taxonomy"
 import type { Budget, Merchant, PaymentSource, Transaction } from "../types"
 
@@ -148,6 +148,23 @@ describe("merchant matching", () => {
   it("ranks prefix matches before substring matches and skips archived", () => {
     expect(suggestMerchants(merchants, "cor").map((m) => m.id)).toEqual(["cc"])
     expect(suggestMerchants(merchants, "bakery").map((m) => m.id)).toEqual(["bl", "kb"])
+  })
+  it("nets refunds in merchantStats and repeatPayees instead of double-counting them", () => {
+    const txns = [
+      txn({ amount: 11154, categoryId: "shopping", subcategoryId: "clothes", merchantId: "cc" }),
+      txn({ amount: 7106.02, categoryId: "shopping", subcategoryId: "clothes", merchantId: "cc", refund: true }),
+      txn({ amount: 500, categoryId: "food", payee: "Local Cafe" }),
+      txn({ amount: 200, categoryId: "food", payee: "Local Cafe", refund: true }),
+      txn({ amount: 100, typeId: "transfer", categoryId: "refund", merchantId: "kb" }),
+      txn({ amount: 400, categoryId: "food", merchantId: "kb" }),
+    ]
+    const stats = merchantStats(txns, lookup)
+    expect(stats.get("cc")).toMatchObject({ count: 2, total: 4047.98 })
+    expect(stats.get("kb")).toMatchObject({ count: 2, total: 300 })
+
+    const payees = repeatPayees(txns, 2, lookup)
+    expect(payees).toHaveLength(1)
+    expect(payees[0]).toMatchObject({ name: "Local Cafe", count: 2, total: 300 })
   })
 })
 
