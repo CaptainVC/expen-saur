@@ -354,6 +354,7 @@ export const NO_LOCATION = "__none__"
 export type TransactionFilter = {
   search?: string
   typeId?: string
+  typeIds?: string[]
   categoryId?: string
   categoryIds?: string[]
   subcategoryId?: string
@@ -374,12 +375,15 @@ export type TransactionFilter = {
   needsReview?: boolean
   minAmount?: number
   maxAmount?: number
+  months?: string[]
+  dates?: string[]
 }
 
 const toSet = (many?: string[], one?: string) => (many?.length ? new Set(many) : one ? new Set([one]) : null)
 
 export function filterTransactions(txns: Transaction[], f: TransactionFilter, lookup: Lookup): Transaction[] {
   const q = f.search?.trim().toLowerCase()
+  const typeSet = toSet(f.typeIds, f.typeId)
   const catSet = toSet(f.categoryIds, f.categoryId)
   const subSet = toSet(f.subcategoryIds, f.subcategoryId)
   const srcSet = toSet(f.sourceIds, f.sourceId)
@@ -388,9 +392,13 @@ export function filterTransactions(txns: Transaction[], f: TransactionFilter, lo
   const locSet = toSet(f.locationIds, f.locationId)
   const personSet = toSet(f.personIds, f.personId)
   const reimbSubSet = toSet(f.reimbursementSubcategoryIds, f.reimbursementSubcategoryId)
+  const monthSet = f.months?.length ? new Set(f.months) : null
+  const dateSet = f.dates?.length ? new Set(f.dates) : null
 
   return txns.filter((t) => {
-    if (f.typeId && t.typeId !== f.typeId) return false
+    if (monthSet && !monthSet.has(monthOf(t.date))) return false
+    if (dateSet && !dateSet.has(t.date)) return false
+    if (typeSet && !typeSet.has(t.typeId)) return false
     if (catSet && !catSet.has(t.categoryId)) return false
     if (subSet && !subSet.has(t.subcategoryId ?? NO_LOCATION)) return false
     if (srcSet && !srcSet.has(t.sourceId) && (!t.toSourceId || !srcSet.has(t.toSourceId))) return false
@@ -399,7 +407,7 @@ export function filterTransactions(txns: Transaction[], f: TransactionFilter, lo
       if (!merchantSet.has(key)) return false
       // Inter-account / pass-through transfers and money transfers don't have merchants; keep them out of "No merchant" unless explicitly narrowed.
       if (key === NO_MERCHANT) {
-        if (!f.typeId && kindOf(t, lookup) === "transfer" && !isRefund(t, lookup)) return false
+        if (!typeSet && kindOf(t, lookup) === "transfer" && !isRefund(t, lookup)) return false
         if (!catSet && !subSet && t.subcategoryId === "money-transfer") return false
       }
     }

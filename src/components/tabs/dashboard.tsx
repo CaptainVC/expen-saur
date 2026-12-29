@@ -3,13 +3,15 @@ import { cn } from "cn"
 import {
   ArrowDownLeftIcon,
   ArrowLeftRightIcon,
+  ArrowUpRightIcon,
   CalendarIcon,
   HandCoinsIcon,
   PiggyBankIcon,
   ReceiptIcon,
   WalletIcon,
+  XIcon,
 } from "lucide-react"
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts"
+import { Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from "recharts"
 
 import {
   defaultRangeState,
@@ -23,6 +25,7 @@ import { MerchantAvatar } from "@/components/merchant-avatar"
 import { BreakdownView } from "@/components/tabs/breakdown"
 import { CashflowView } from "@/components/tabs/cashflow"
 import { TrendsView } from "@/components/tabs/trends"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -40,17 +43,23 @@ import {
 import { useAppData, useTransactions } from "@/hooks/use-data"
 import { usePersistedRange, usePersistedState } from "@/hooks/use-persisted"
 import { useNavigate, type Route } from "@/hooks/use-route"
-import {
-  dailySpend,
-  monthlySeries,
-  netGroupSum,
-  summarize,
-  type Group,
-} from "@/lib/analytics"
+import { summarize, type Group } from "@/lib/analytics"
 import { budgetStatuses, budgetTotals } from "@/lib/budgets"
-import { currentMonth, daysInMonth, monthsBetween, todayYmd } from "@/lib/dates"
+import {
+  elapsedDaysForPeriods,
+  filterBySelectedPeriods,
+  OVERVIEW_KPI_LABELS,
+  overviewDrillParams,
+  overviewGroupSum,
+  overviewKpiTotal,
+  overviewPeriodSeries,
+  toggleSelection,
+  type OverviewKpiId,
+} from "@/lib/dashboard-filters"
+import { monthsBetween } from "@/lib/dates"
 import {
   formatCompact,
+  formatDay,
   formatMoney,
   formatPercent,
   formatShortMonth,
@@ -108,6 +117,7 @@ function BarList({
   total,
   onSelect,
   renderLeading,
+  emptyLabel = "No spending in this period.",
   limit = 8,
 }: {
   groups: Group[]
@@ -115,6 +125,7 @@ function BarList({
   total: number
   onSelect?: (key: string) => void
   renderLeading?: (key: string) => React.ReactNode
+  emptyLabel?: string
   limit?: number
 }) {
   const [all, setAll] = React.useState(false)
@@ -122,7 +133,7 @@ function BarList({
   if (!groups.length)
     return (
       <p className="py-6 text-center text-sm text-muted-foreground">
-        No spending in this period.
+        {emptyLabel}
       </p>
     )
   return (
@@ -184,14 +195,94 @@ function BarList({
 
 type Scope = "all" | "personal" | "for-others"
 
+const KPI_BAR_COLORS: Record<OverviewKpiId, string> = {
+  inflow: "oklch(0.72 0.15 155)",
+  spent: PALETTE[0],
+  "avg-per-day": PALETTE[0],
+  invested: PALETTE[1],
+  transfers: PALETTE[8],
+  pending: PALETTE[3],
+}
+
+function chartMeta(
+  selectedKpis: readonly OverviewKpiId[],
+  single: string | null
+): { title: string; seriesLabel: string; color: string } {
+  const prefix = single ? "Daily" : "Monthly"
+  if (selectedKpis.length === 0) {
+    return {
+      title: `${prefix} spending`,
+      seriesLabel: "Spent",
+      color: PALETTE[0],
+    }
+  }
+  if (selectedKpis.length === 1) {
+    const kpi = selectedKpis[0]
+    switch (kpi) {
+      case "inflow":
+        return { title: `${prefix} inflow`, seriesLabel: "Inflow", color: KPI_BAR_COLORS.inflow }
+      case "spent":
+        return { title: `${prefix} spending`, seriesLabel: "Spent", color: KPI_BAR_COLORS.spent }
+      case "avg-per-day":
+        return {
+          title: single ? "Daily spending" : "Monthly avg per day",
+          seriesLabel: single ? "Spent" : "Avg / day",
+          color: KPI_BAR_COLORS["avg-per-day"],
+        }
+      case "invested":
+        return { title: `${prefix} invested`, seriesLabel: "Invested", color: KPI_BAR_COLORS.invested }
+      case "transfers":
+        return { title: `${prefix} transfers`, seriesLabel: "Transfers", color: KPI_BAR_COLORS.transfers }
+      case "pending":
+        return {
+          title: `${prefix} awaiting reimbursement`,
+          seriesLabel: "Awaiting reimbursement",
+          color: KPI_BAR_COLORS.pending,
+        }
+    }
+  }
+  return {
+    title: `${prefix} · ${selectedKpis.map((k) => OVERVIEW_KPI_LABELS[k]).join(" + ")}`,
+    seriesLabel: "Filtered total",
+    color: KPI_BAR_COLORS[selectedKpis[0]],
+  }
+}
+
 function Overview({ range }: { range: RangeState }) {
-  const { lookup, budgets } = useAppData()
+  const { config, lookup, budgets } = useAppData()
   const navigate = useNavigate()
   const { transactions, loading } = useTransactions(range.range)
   const [scope, setScope] = usePersistedState<Scope>(
     "dashboard-scope",
     () => "all"
   )
+  const [selectedKpis, setSelectedKpis] = React.useState<OverviewKpiId[]>([])
+  const rangeKey = `${range.range.from}..${range.range.to}`
+  const [periodState, setPeriodState] = React.useState<{
+    rangeKey: string
+    keys: string[]
+  }>({ rangeKey, keys: [] })
+  const selectedPeriods = React.useMemo(
+    () => (periodState.rangeKey === rangeKey ? periodState.keys : []),
+    [periodState, rangeKey]
+  )
+  const setSelectedPeriods = React.useCallback(
+    (updater: (prev: string[]) => string[]) =>
+      setPeriodState((prev) => ({
+        rangeKey,
+        keys: updater(prev.rangeKey === rangeKey ? prev.keys : []),
+      })),
+    [rangeKey]
+  )
+  const togglePeriod = React.useCallback(
+    (key: string) => setSelectedPeriods((prev) => toggleSelection(prev, key)),
+    [setSelectedPeriods]
+  )
+  const toggleKpi = React.useCallback(
+    (kpi: OverviewKpiId) => setSelectedKpis((prev) => toggleSelection(prev, kpi)),
+    []
+  )
+
   const scoped = React.useMemo(
     () =>
       scope === "all"
@@ -201,52 +292,73 @@ function Overview({ range }: { range: RangeState }) {
           : transactions.filter((t) => isForOthers(t, lookup)),
     [transactions, scope, lookup]
   )
-  const s = summarize(scoped, lookup)
   const months = monthsBetween(range.range.from, range.range.to)
   const single = months.length === 1 ? months[0] : null
-  const elapsedDays = single
-    ? single === currentMonth()
-      ? Number(todayYmd().slice(8))
-      : daysInMonth(single)
-    : months.reduce(
-        (a, m) =>
-          a +
-          (m === currentMonth() ? Number(todayYmd().slice(8)) : daysInMonth(m)),
-        0
-      )
-  const rangeParams = {
-    ...(range.preset !== "custom"
-      ? { preset: range.preset }
-      : { from: range.range.from, to: range.range.to }),
-    ...(scope !== "all" ? { reimbursement: scope } : {}),
-  }
-  const toTxns = (params: Record<string, string>) =>
-    navigate("transactions", "list", { ...rangeParams, ...params })
+  const periodMode = single ? "day" : "month"
 
-  const byCategory = netGroupSum(scoped, (t) => t.categoryId, lookup)
-  const byMerchant = netGroupSum(
-    scoped.filter((t) => t.merchantId),
-    (t) => t.merchantId,
-    lookup
+  const periodScoped = React.useMemo(
+    () => filterBySelectedPeriods(scoped, selectedPeriods, periodMode),
+    [scoped, selectedPeriods, periodMode]
   )
-  const bySource = netGroupSum(scoped, (t) => t.sourceId, lookup)
+
+  const s = React.useMemo(() => summarize(periodScoped, lookup), [periodScoped, lookup])
+  const elapsedDays = elapsedDaysForPeriods(months, selectedPeriods, periodMode)
+
+  const drillParams = React.useMemo(
+    () => overviewDrillParams(range, scope, selectedPeriods, single, selectedKpis, config),
+    [range, scope, selectedPeriods, single, selectedKpis, config]
+  )
+  const toTxns = (params: Record<string, string | undefined> = {}) =>
+    navigate("transactions", "list", { ...drillParams, ...params })
+
+  const byCategory = React.useMemo(
+    () => overviewGroupSum(periodScoped, (t) => t.categoryId, selectedKpis, lookup),
+    [periodScoped, selectedKpis, lookup]
+  )
+  const byMerchant = React.useMemo(
+    () =>
+      overviewGroupSum(
+        periodScoped.filter((t) => t.merchantId),
+        (t) => t.merchantId,
+        selectedKpis,
+        lookup
+      ),
+    [periodScoped, selectedKpis, lookup]
+  )
+  const bySource = React.useMemo(
+    () => overviewGroupSum(periodScoped, (t) => t.sourceId, selectedKpis, lookup),
+    [periodScoped, selectedKpis, lookup]
+  )
+  const listTotal = React.useMemo(
+    () =>
+      selectedKpis.length === 0
+        ? s.netSpent
+        : overviewKpiTotal(periodScoped, selectedKpis, lookup),
+    [selectedKpis, s.netSpent, periodScoped, lookup]
+  )
   const budget =
     single && budgets.length
       ? budgetTotals(budgetStatuses(budgets, transactions, single, lookup))
       : null
 
-  const chartData: { x: string | number; amount: number }[] = single
-    ? dailySpend(scoped, single, lookup).map((d) => ({
-        x: d.day,
-        amount: d.amount,
-      }))
-    : monthlySeries(scoped, range.range, lookup).map((m) => ({
-        x: m.month,
-        amount: m.total,
-      }))
+  const chartData = React.useMemo(
+    () => overviewPeriodSeries(scoped, range.range, single, selectedKpis, lookup),
+    [scoped, range.range, single, selectedKpis, lookup]
+  )
+  const meta = chartMeta(selectedKpis, single)
   const chartConfig = {
-    amount: { label: "Spent", color: PALETTE[0] },
+    amount: { label: meta.seriesLabel, color: meta.color },
   } satisfies ChartConfig
+
+  const selectedPeriodSet = React.useMemo(() => new Set(selectedPeriods), [selectedPeriods])
+  const selectedKpiSet = React.useMemo(() => new Set(selectedKpis), [selectedKpis])
+  const hasKpiFilter = selectedKpis.length > 0
+  const hasAnyFilter = hasKpiFilter || selectedPeriods.length > 0
+
+  const sortedSelectedPeriods = React.useMemo(
+    () => [...selectedPeriods].sort(),
+    [selectedPeriods]
+  )
 
   if (loading && !transactions.length)
     return (
@@ -256,6 +368,9 @@ function Overview({ range }: { range: RangeState }) {
     )
 
   const hasForOthers = transactions.some((t) => isForOthers(t, lookup))
+  const emptyListLabel = hasKpiFilter
+    ? "No matching transactions in this period."
+    : "No spending in this period."
 
   return (
     <div className="flex flex-col gap-4">
@@ -291,6 +406,9 @@ function Overview({ range }: { range: RangeState }) {
           icon={ArrowDownLeftIcon}
           value={formatMoney(s.income)}
           tone={s.income ? "positive" : "muted"}
+          active={selectedKpiSet.has("inflow")}
+          dimmed={hasKpiFilter && !selectedKpiSet.has("inflow")}
+          onClick={() => toggleKpi("inflow")}
           hint={
             s.income >= 1000 && (s.income - s.netSpent) / s.income >= -2
               ? `${formatPercent((s.income - s.netSpent) / s.income)} saved`
@@ -301,6 +419,9 @@ function Overview({ range }: { range: RangeState }) {
           label="Spent"
           icon={ReceiptIcon}
           value={formatMoney(s.netSpent)}
+          active={selectedKpiSet.has("spent")}
+          dimmed={hasKpiFilter && !selectedKpiSet.has("spent")}
+          onClick={() => toggleKpi("spent")}
           hint={
             s.refunds
               ? `after ${formatMoney(s.refunds)} refunds`
@@ -311,12 +432,18 @@ function Overview({ range }: { range: RangeState }) {
           label="Avg per day"
           icon={CalendarIcon}
           value={formatMoney(elapsedDays ? s.netSpent / elapsedDays : 0)}
-          hint={`${elapsedDays} days`}
+          active={selectedKpiSet.has("avg-per-day")}
+          dimmed={hasKpiFilter && !selectedKpiSet.has("avg-per-day")}
+          onClick={() => toggleKpi("avg-per-day")}
+          hint={`${elapsedDays} ${elapsedDays === 1 ? "day" : "days"}`}
         />
         <Kpi
           label="Invested"
           icon={PiggyBankIcon}
           value={formatMoney(s.invested)}
+          active={selectedKpiSet.has("invested")}
+          dimmed={hasKpiFilter && !selectedKpiSet.has("invested")}
+          onClick={() => toggleKpi("invested")}
           hint={
             s.payrollInvested
               ? [
@@ -339,15 +466,69 @@ function Overview({ range }: { range: RangeState }) {
           icon={ArrowLeftRightIcon}
           value={formatMoney(s.transferred)}
           tone="muted"
+          active={selectedKpiSet.has("transfers")}
+          dimmed={hasKpiFilter && !selectedKpiSet.has("transfers")}
+          onClick={() => toggleKpi("transfers")}
         />
         <Kpi
           label="Awaiting reimbursement"
           icon={HandCoinsIcon}
           value={formatMoney(s.pendingReimbursement)}
           tone={s.pendingReimbursement ? "negative" : "muted"}
+          active={selectedKpiSet.has("pending")}
+          dimmed={hasKpiFilter && !selectedKpiSet.has("pending")}
+          onClick={() => toggleKpi("pending")}
           hint={s.refunds ? `${formatMoney(s.refunds)} refunds` : undefined}
         />
       </div>
+
+      {hasAnyFilter && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border bg-muted/30 px-3 py-2 text-xs">
+          <span className="mr-1 font-medium text-muted-foreground">Filtered by:</span>
+          {selectedKpis.map((kpi) => (
+            <Badge key={kpi} variant="secondary" className="gap-1">
+              {OVERVIEW_KPI_LABELS[kpi]}
+              <button
+                type="button"
+                aria-label={`Remove ${OVERVIEW_KPI_LABELS[kpi]} filter`}
+                onClick={() => toggleKpi(kpi)}
+              >
+                <XIcon className="size-3" />
+              </button>
+            </Badge>
+          ))}
+          {sortedSelectedPeriods.map((p) => {
+            const label = single ? formatDay(p) : formatShortMonth(p)
+            return (
+              <Badge key={p} variant="secondary" className="gap-1">
+                {label}
+                <button
+                  type="button"
+                  aria-label={`Remove ${label} filter`}
+                  onClick={() => togglePeriod(p)}
+                >
+                  <XIcon className="size-3" />
+                </button>
+              </Badge>
+            )
+          })}
+          <div className="ml-auto flex items-center gap-1">
+            <Button variant="ghost" size="xs" onClick={() => toTxns()}>
+              View transactions <ArrowUpRightIcon className="size-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => {
+                setSelectedKpis([])
+                setSelectedPeriods(() => [])
+              }}
+            >
+              <XIcon className="size-3.5" /> Clear
+            </Button>
+          </div>
+        </div>
+      )}
 
       {budget && (
         <Card size="sm">
@@ -390,16 +571,33 @@ function Overview({ range }: { range: RangeState }) {
 
       <Card>
         <CardHeader>
-          <CardTitle>
-            {single ? "Daily spending" : "Monthly spending"}
-          </CardTitle>
+          <CardTitle>{meta.title}</CardTitle>
+          <CardDescription>
+            {selectedPeriods.length > 0
+              ? `${selectedPeriods.length} ${single ? "day" : "month"}${selectedPeriods.length === 1 ? "" : "s"} selected · Click bars to toggle`
+              : "Click bars to filter (multi-select)"}
+          </CardDescription>
+          {selectedPeriods.length > 0 && (
+            <CardAction>
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => setSelectedPeriods(() => [])}
+              >
+                <XIcon className="size-3.5" /> Clear
+              </Button>
+            </CardAction>
+          )}
         </CardHeader>
         <CardContent>
           <ChartContainer
             config={chartConfig}
             className="aspect-auto h-52 w-full"
           >
-            <BarChart data={chartData} margin={{ left: 0, right: 0, top: 4 }}>
+            <BarChart
+              data={chartData}
+              margin={{ left: 0, right: 0, top: 4 }}
+            >
               <CartesianGrid vertical={false} />
               <XAxis
                 dataKey="x"
@@ -431,10 +629,43 @@ function Overview({ range }: { range: RangeState }) {
               />
               <Bar
                 dataKey="amount"
-                name="Spent"
+                name={meta.seriesLabel}
                 fill="var(--color-amount)"
                 radius={[4, 4, 0, 0]}
-              />
+                className="cursor-pointer"
+                background={(bgProps) => {
+                  const key = chartData[bgProps.index]?.key
+                  return (
+                    <rect
+                      x={bgProps.x}
+                      y={bgProps.y}
+                      width={bgProps.width}
+                      height={bgProps.height}
+                      fill="transparent"
+                      className="cursor-pointer"
+                      onClick={() => key && togglePeriod(key)}
+                    />
+                  )
+                }}
+                onClick={(_data, idx) => {
+                  const key = chartData[idx]?.key
+                  if (key) togglePeriod(key)
+                }}
+              >
+                {chartData.map((d) => {
+                  const selected = selectedPeriodSet.has(d.key)
+                  const dimmed = selectedPeriods.length > 0 && !selected
+                  return (
+                    <Cell
+                      key={d.key}
+                      fill="var(--color-amount)"
+                      fillOpacity={dimmed ? 0.25 : 1}
+                      stroke={selected ? "var(--foreground)" : "none"}
+                      strokeWidth={selected ? 1.5 : 0}
+                    />
+                  )
+                })}
+              </Bar>
             </BarChart>
           </ChartContainer>
         </CardContent>
@@ -448,8 +679,9 @@ function Overview({ range }: { range: RangeState }) {
           <CardContent>
             <BarList
               groups={byCategory}
-              total={s.netSpent}
+              total={listTotal}
               label={(k) => categoryName(k, lookup)}
+              emptyLabel={emptyListLabel}
               onSelect={(k) => toTxns({ category: k })}
             />
           </CardContent>
@@ -461,8 +693,9 @@ function Overview({ range }: { range: RangeState }) {
           <CardContent>
             <BarList
               groups={byMerchant}
-              total={s.netSpent}
+              total={listTotal}
               label={(k) => lookup.merchants.get(k)?.name ?? k}
+              emptyLabel={emptyListLabel}
               renderLeading={(k) => (
                 <MerchantAvatar merchantId={k} lookup={lookup} size="xs" />
               )}
@@ -477,8 +710,9 @@ function Overview({ range }: { range: RangeState }) {
           <CardContent>
             <BarList
               groups={bySource}
-              total={s.netSpent}
+              total={listTotal}
               label={(k) => sourceName(k, lookup)}
+              emptyLabel={emptyListLabel}
               onSelect={(k) => toTxns({ source: k })}
             />
           </CardContent>
