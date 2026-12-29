@@ -22,19 +22,31 @@ type PopoverPos = { top: number; left: number; width: number }
 export function MultiSelectFilter({
   ariaLabel,
   allLabel,
+  noneLabel = "None selected",
   pluralLabel,
   placeholder = "Type to filter…",
   options,
   selected,
   onChange,
+  allSelectedByDefault = false,
+  className,
+  triggerClassName,
 }: {
   ariaLabel: string
   allLabel: string
+  noneLabel?: string
   pluralLabel: string
   placeholder?: string
   options: MultiSelectOption[]
   selected: string[]
   onChange: (ids: string[]) => void
+  /**
+   * When true, the default unfiltered state has every option checked; unchecking
+   * items excludes them, and clearing resets back to all selected.
+   */
+  allSelectedByDefault?: boolean
+  className?: string
+  triggerClassName?: string
 }) {
   const [open, setOpen] = React.useState(false)
   const [query, setQuery] = React.useState("")
@@ -86,6 +98,7 @@ export function MultiSelectFilter({
 
   const selectedSet = React.useMemo(() => new Set(selected), [selected])
   const byId = React.useMemo(() => new Map(options.map((o) => [o.id, o])), [options])
+  const allIds = React.useMemo(() => options.map((o) => o.id), [options])
 
   const q = query.trim().toLowerCase()
   const visible = React.useMemo(() => {
@@ -100,15 +113,26 @@ export function MultiSelectFilter({
     onChange(selectedSet.has(id) ? selected.filter((x) => x !== id) : [...selected, id])
   }
 
-  const triggerLabel =
-    selected.length === 0
+  const allSelected = options.length > 0 && selected.length === options.length
+  const isFiltered = allSelectedByDefault ? !allSelected : selected.length > 0
+  const resetSelection = () => onChange(allSelectedByDefault ? allIds : [])
+
+  const triggerLabel = allSelectedByDefault
+    ? allSelected
+      ? allLabel
+      : selected.length === 0
+        ? noneLabel
+        : selected.length === 1
+          ? (byId.get(selected[0])?.label ?? selected[0])
+          : `${selected.length}/${options.length} ${pluralLabel}`
+    : selected.length === 0
       ? allLabel
       : selected.length === 1
         ? (byId.get(selected[0])?.label ?? selected[0])
         : `${selected.length} ${pluralLabel}`
 
   return (
-    <div className="relative">
+    <div className={cn("relative", className)}>
       <button
         ref={triggerRef}
         type="button"
@@ -123,25 +147,26 @@ export function MultiSelectFilter({
         }}
         className={cn(
           "flex h-10 w-full items-center justify-between gap-1.5 rounded-lg border border-input bg-transparent px-2.5 text-left text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:h-9 md:text-sm dark:bg-input/30",
-          selected.length > 0 && "border-primary/50"
+          isFiltered && "border-primary/50",
+          triggerClassName
         )}
       >
         <span className="truncate">{triggerLabel}</span>
         <span className="flex shrink-0 items-center gap-0.5 text-muted-foreground">
-          {selected.length > 0 && (
+          {isFiltered && (
             <span
               role="button"
               tabIndex={0}
-              aria-label={`Clear ${ariaLabel}`}
+              aria-label={allSelectedByDefault ? `Reset ${ariaLabel} to all` : `Clear ${ariaLabel}`}
               className="rounded p-0.5 hover:bg-muted hover:text-foreground"
               onClick={(e) => {
                 e.stopPropagation()
-                onChange([])
+                resetSelection()
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.stopPropagation()
-                  onChange([])
+                  resetSelection()
                 }
               }}
             >
@@ -174,30 +199,64 @@ export function MultiSelectFilter({
               {visible.map((o) => {
                 const checked = selectedSet.has(o.id)
                 return (
-                  <button
+                  <div
                     key={o.id}
-                    type="button"
-                    onClick={() => toggle(o.id)}
-                    className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted", checked && "bg-muted/70 font-medium")}
+                    className={cn("group flex items-center gap-1 rounded-md hover:bg-muted", checked && "bg-muted/70")}
                   >
-                    <span className={cn("flex size-4 shrink-0 items-center justify-center rounded border", checked ? "border-primary bg-primary text-primary-foreground" : "border-input")}>
-                      {checked && <CheckIcon className="size-3" />}
-                    </span>
-                    {o.icon}
-                    <span className={cn("flex-1 truncate", o.italic && "italic")}>{o.label}</span>
-                    {o.hint && <span className="truncate text-xs text-muted-foreground">{o.hint}</span>}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => toggle(o.id)}
+                      className={cn("flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-sm", checked && "font-medium")}
+                    >
+                      <span className={cn("flex size-4 shrink-0 items-center justify-center rounded border", checked ? "border-primary bg-primary text-primary-foreground" : "border-input")}>
+                        {checked && <CheckIcon className="size-3" />}
+                      </span>
+                      {o.icon}
+                      <span className={cn("flex-1 truncate", o.italic && "italic")}>{o.label}</span>
+                      {o.hint && <span className="truncate text-xs font-normal text-muted-foreground tabular-nums">{o.hint}</span>}
+                    </button>
+                    {allSelectedByDefault && options.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => onChange([o.id])}
+                        className="mr-1 hidden shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-background hover:text-foreground focus-visible:inline-flex group-focus-within:inline-flex group-hover:inline-flex"
+                        title={`Show only ${o.label}`}
+                      >
+                        Only
+                      </button>
+                    )}
+                  </div>
                 )
               })}
               {visible.length === 0 && <p className="px-2 py-3 text-center text-xs text-muted-foreground">No matches</p>}
             </div>
-            {selected.length > 0 && (
-              <div className="mt-1 flex items-center justify-between border-t pt-1.5 text-xs">
-                <span className="px-1 text-muted-foreground">{selected.length} selected</span>
-                <Button type="button" variant="ghost" size="xs" onClick={() => onChange([])}>
-                  Clear
-                </Button>
+            {allSelectedByDefault ? (
+              <div className="mt-1 flex items-center justify-between gap-2 border-t pt-1.5 text-xs">
+                <span className="px-1 text-muted-foreground tabular-nums">
+                  {selected.length} of {options.length} selected
+                </span>
+                <div className="flex items-center gap-1">
+                  {!allSelected && (
+                    <Button type="button" variant="ghost" size="xs" onClick={() => onChange(allIds)}>
+                      Select all
+                    </Button>
+                  )}
+                  {selected.length > 0 && (
+                    <Button type="button" variant="ghost" size="xs" onClick={() => onChange([])}>
+                      Clear
+                    </Button>
+                  )}
+                </div>
               </div>
+            ) : (
+              selected.length > 0 && (
+                <div className="mt-1 flex items-center justify-between border-t pt-1.5 text-xs">
+                  <span className="px-1 text-muted-foreground">{selected.length} selected</span>
+                  <Button type="button" variant="ghost" size="xs" onClick={() => onChange([])}>
+                    Clear
+                  </Button>
+                </div>
+              )
             )}
           </div>,
           document.body

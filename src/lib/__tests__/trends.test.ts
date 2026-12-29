@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest"
 import { defaultConfig } from "../defaults"
 import { buildLookup } from "../taxonomy"
 import {
+  computeCategoryDeepDive,
   computeDimensionTrends,
   computeTrendsAnalysis,
+  NO_SUBCATEGORY,
   scopeTransactions,
 } from "../trends"
 import type { Budget, Merchant, Transaction } from "../types"
@@ -520,5 +522,147 @@ describe("trends analytics", () => {
     })
 
     expect(res.recurring.find((r) => r.merchantId === "gym-pro")).toBeUndefined()
+  })
+
+  it("filters category deep-dive spend, monthly curve, peak, shares, and top merchants by subcategories", () => {
+    const foodMerchants: Merchant[] = [
+      ...merchants,
+      { id: "bistro", name: "Bistro" },
+      { id: "corner-cafe", name: "Corner Cafe" },
+    ]
+    const foodLookup = buildLookup(defaultConfig(), foodMerchants)
+    const foodTxns: Transaction[] = [
+      // Sep: Dine-in 6000 (Bistro), Online 2000 (FoodHub), Uncategorized 500
+      txn({
+        date: "2026-09-05",
+        amount: 6000,
+        categoryId: "food",
+        subcategoryId: "dine-in",
+        merchantId: "bistro",
+      }),
+      txn({
+        date: "2026-09-10",
+        amount: 2000,
+        categoryId: "food",
+        subcategoryId: "online-order",
+        merchantId: "foodhub",
+      }),
+      txn({
+        date: "2026-09-12",
+        amount: 500,
+        categoryId: "food",
+      }),
+      // Oct: Online 4000 - 500 refund = 3500 (FoodHub), Cafe 1500 (Corner Cafe)
+      txn({
+        date: "2026-10-03",
+        amount: 4000,
+        categoryId: "food",
+        subcategoryId: "online-order",
+        merchantId: "foodhub",
+      }),
+      txn({
+        date: "2026-10-06",
+        amount: 500,
+        categoryId: "food",
+        subcategoryId: "online-order",
+        merchantId: "foodhub",
+        refund: true,
+      }),
+      txn({
+        date: "2026-10-14",
+        amount: 1500,
+        categoryId: "food",
+        subcategoryId: "cafes",
+        merchantId: "corner-cafe",
+      }),
+    ]
+    const analysis = computeTrendsAnalysis({
+      transactions: foodTxns,
+      budgets: [],
+      range: { from: "2026-09", to: "2026-10" },
+      lookup: foodLookup,
+      excludeCurrentPartial: false,
+      now: new Date("2026-11-01T12:00:00Z"),
+    })
+    const food = analysis.categories.find((c) => c.categoryId === "food")!
+    expect(food.total).toBe(13500)
+    expect(food.peak).toEqual({ month: "2026-09", amount: 8500 })
+
+    // Default (null) returns all subcategories selected and full metrics
+    const full = computeCategoryDeepDive({
+      category: food,
+      selectedSubIds: null,
+      monthRows: analysis.monthRows,
+      benchmarkMonths: analysis.benchmarkMonths,
+      transactions: foodTxns,
+      lookup: foodLookup,
+    })
+    expect(full.isFiltered).toBe(false)
+    expect(full.total).toBe(13500)
+    expect(full.shareOfCategory).toBe(1)
+    expect(full.topMerchants.map((m) => m.merchantId)).toEqual([
+      "bistro",
+      "foodhub",
+      "corner-cafe",
+    ])
+
+    // Exclude Dine-in -> Online (5500 net) + Cafes (1500) + Uncategorized (500) = 7500; peak shifts to Oct (5000)
+    const noDineIn = computeCategoryDeepDive({
+      category: food,
+      selectedSubIds: ["online-order", "cafes", NO_SUBCATEGORY],
+      monthRows: analysis.monthRows,
+      benchmarkMonths: analysis.benchmarkMonths,
+      transactions: foodTxns,
+      lookup: foodLookup,
+    })
+    expect(noDineIn.isFiltered).toBe(true)
+    expect(noDineIn.selectedSubcategoryCount).toBe(3)
+    expect(noDineIn.total).toBe(7500)
+    expect(noDineIn.avg).toBe(3750)
+    expect(noDineIn.peak).toEqual({ month: "2026-10", amount: 5000 })
+    expect(noDineIn.shareOfCategory).toBeCloseTo(7500 / 13500, 5)
+    expect(noDineIn.monthly.map((m) => m.amount)).toEqual([2500, 5000])
+    expect(noDineIn.topMerchants).toEqual([
+      { merchantId: "foodhub", name: "FoodHub", total: 5500, count: 2 },
+      { merchantId: "corner-cafe", name: "Corner Cafe", total: 1500, count: 1 },
+    ])
+    const dineInRow = noDineIn.subcategories.find(
+      (s) => s.key === "dine-in"
+    )!
+    expect(dineInRow.selected).toBe(false)
+    expect(dineInRow.filteredShare).toBe(0)
+    const onlineRow = noDineIn.subcategories.find(
+      (s) => s.key === "online-order"
+    )!
+    expect(onlineRow.selected).toBe(true)
+    expect(onlineRow.filteredShare).toBeCloseTo(5500 / 7500, 5)
+
+    // Filter strictly to uncategorized transactions
+    const onlyNone = computeCategoryDeepDive({
+      category: food,
+      selectedSubIds: [NO_SUBCATEGORY],
+      monthRows: analysis.monthRows,
+      benchmarkMonths: analysis.benchmarkMonths,
+      transactions: foodTxns,
+      lookup: foodLookup,
+    })
+    expect(onlyNone.total).toBe(500)
+    expect(onlyNone.topMerchants).toEqual([])
+
+    // Empty selection zeros everything out cleanly
+    const empty = computeCategoryDeepDive({
+      category: food,
+      selectedSubIds: [],
+      monthRows: analysis.monthRows,
+      benchmarkMonths: analysis.benchmarkMonths,
+      transactions: foodTxns,
+      lookup: foodLookup,
+    })
+    expect(empty.isFiltered).toBe(true)
+    expect(empty.selectedSubcategoryCount).toBe(0)
+    expect(empty.total).toBe(0)
+    expect(empty.avg).toBe(0)
+    expect(empty.peak).toBeNull()
+    expect(empty.topMerchants).toEqual([])
   })
 })

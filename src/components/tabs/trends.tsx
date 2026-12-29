@@ -5,6 +5,7 @@ import {
   ArrowUpRightIcon,
   CalendarIcon,
   CheckCircle2Icon,
+  CheckIcon,
   FlameIcon,
   LayersIcon,
   PiggyBankIcon,
@@ -38,6 +39,10 @@ import {
   RangePicker,
 } from "@/components/common"
 import { MerchantAvatar } from "@/components/merchant-avatar"
+import {
+  MultiSelectFilter,
+  type MultiSelectOption,
+} from "@/components/multi-select-filter"
 import { SortableHead } from "@/components/sortable-table"
 import { useTxnEditor } from "@/components/txn-editor"
 import { Badge } from "@/components/ui/badge"
@@ -75,8 +80,10 @@ import {
   txnTitle,
 } from "@/lib/taxonomy"
 import {
+  computeCategoryDeepDive,
   computeDimensionTrends,
   computeTrendsAnalysis,
+  NO_SUBCATEGORY,
   scopeTransactions,
   type CategoryTrend,
   type DimensionTrendKey,
@@ -319,6 +326,11 @@ export function TrendsView() {
     "total"
   )
   const [selectedCatId, setSelectedCatId] = React.useState<string>("")
+  const [subFilterState, setSubFilterState] = React.useState<{
+    categoryId: string
+    selectedIds: string[]
+  } | null>(null)
+  const [showAllDeepDiveSubs, setShowAllDeepDiveSubs] = React.useState(false)
   const [hoveredDay, setHoveredDay] = React.useState<HeatmapDay | null>(null)
   const [selectedDay, setSelectedDay] = React.useState<HeatmapDay | null>(null)
   const [showAllDim, setShowAllDim] = React.useState(false)
@@ -518,6 +530,118 @@ export function TrendsView() {
       analysis.categories[0]
     )
   }, [analysis.categories, selectedCatId])
+
+  const selectCategory = React.useCallback((categoryId: string) => {
+    setSelectedCatId(categoryId)
+    setSubFilterState(null)
+    setShowAllDeepDiveSubs(false)
+  }, [])
+
+  const activeSubKeys = React.useMemo(
+    () =>
+      activeCategory
+        ? activeCategory.subcategories.map(
+            (sc) => sc.subcategoryId || NO_SUBCATEGORY
+          )
+        : [],
+    [activeCategory]
+  )
+
+  const selectedSubKeys = React.useMemo(() => {
+    if (!activeCategory) return []
+    if (
+      !subFilterState ||
+      subFilterState.categoryId !== activeCategory.categoryId
+    ) {
+      return activeSubKeys
+    }
+    const valid = new Set(activeSubKeys)
+    return subFilterState.selectedIds.filter((id) => valid.has(id))
+  }, [activeCategory, subFilterState, activeSubKeys])
+
+  const setSelectedSubKeys = React.useCallback(
+    (ids: string[]) => {
+      if (!activeCategory) return
+      const valid = new Set(activeSubKeys)
+      const deduped = [...new Set(ids.filter((id) => valid.has(id)))]
+      if (deduped.length === activeSubKeys.length) {
+        setSubFilterState(null)
+      } else {
+        setSubFilterState({
+          categoryId: activeCategory.categoryId,
+          selectedIds: deduped,
+        })
+      }
+    },
+    [activeCategory, activeSubKeys]
+  )
+
+  const toggleSubcategory = React.useCallback(
+    (key: string) => {
+      const next = selectedSubKeys.includes(key)
+        ? selectedSubKeys.filter((k) => k !== key)
+        : [...selectedSubKeys, key]
+      setSelectedSubKeys(next)
+    },
+    [selectedSubKeys, setSelectedSubKeys]
+  )
+
+  const soloSubcategory = React.useCallback(
+    (key: string) => {
+      if (selectedSubKeys.length === 1 && selectedSubKeys[0] === key) {
+        setSelectedSubKeys(activeSubKeys)
+      } else {
+        setSelectedSubKeys([key])
+      }
+    },
+    [selectedSubKeys, activeSubKeys, setSelectedSubKeys]
+  )
+
+  const deepDive = React.useMemo(() => {
+    if (!activeCategory) return null
+    const passIds =
+      subFilterState && subFilterState.categoryId === activeCategory.categoryId
+        ? selectedSubKeys
+        : null
+    return computeCategoryDeepDive({
+      category: activeCategory,
+      selectedSubIds: passIds,
+      monthRows: analysis.monthRows,
+      benchmarkMonths: analysis.benchmarkMonths,
+      transactions: scoped,
+      lookup,
+    })
+  }, [
+    activeCategory,
+    subFilterState,
+    selectedSubKeys,
+    analysis.monthRows,
+    analysis.benchmarkMonths,
+    scoped,
+    lookup,
+  ])
+
+  const subcategoryOptions: MultiSelectOption[] = React.useMemo(
+    () =>
+      activeCategory
+        ? activeCategory.subcategories.map((sc) => ({
+            id: sc.subcategoryId || NO_SUBCATEGORY,
+            label: sc.name,
+            hint: formatCompact(sc.total),
+            italic: !sc.subcategoryId,
+          }))
+        : [],
+    [activeCategory]
+  )
+
+  const selectedSubTxnParams: Record<string, string | undefined> =
+    React.useMemo(() => {
+      if (!deepDive?.isFiltered || selectedSubKeys.length === 0) return {}
+      if (selectedSubKeys.length === 1) {
+        return { subcategory: selectedSubKeys[0] }
+      }
+      return { subcategories: selectedSubKeys.join(",") }
+    }, [deepDive, selectedSubKeys])
 
   const activeCategoryColor = React.useMemo(() => {
     if (!activeCategory) return PALETTE[0]
@@ -783,7 +907,7 @@ export function TrendsView() {
                 const handleClick = () => {
                   if (!ins.action) return
                   if (ins.action.type === "focus-category") {
-                    setSelectedCatId(ins.action.categoryId)
+                    selectCategory(ins.action.categoryId)
                   } else if (ins.action.type === "txns-month") {
                     navigate("transactions", "list", {
                       from: ins.action.month,
@@ -1447,7 +1571,7 @@ export function TrendsView() {
                       <button
                         key={cat.categoryId}
                         type="button"
-                        onClick={() => setSelectedCatId(cat.categoryId)}
+                        onClick={() => selectCategory(cat.categoryId)}
                         className={cn(
                           "flex items-center gap-3 rounded-lg border px-2.5 py-2 text-left transition-colors",
                           selected
@@ -1489,15 +1613,15 @@ export function TrendsView() {
                 </CardContent>
               </Card>
 
-              {activeCategory && (
+              {activeCategory && deepDive && (
                 <Card className="min-w-0">
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
+                    <CardTitle className="flex flex-wrap items-center gap-2">
                       <NativeSelect
                         aria-label="Inspect category"
-                        className="h-8 w-auto max-w-48 text-sm font-semibold"
+                        className="h-8 w-auto max-w-44 text-sm font-semibold"
                         value={activeCategory.categoryId}
-                        onChange={(e) => setSelectedCatId(e.target.value)}
+                        onChange={(e) => selectCategory(e.target.value)}
                       >
                         {analysis.categories.map((c) => (
                           <option key={c.categoryId} value={c.categoryId}>
@@ -1505,20 +1629,55 @@ export function TrendsView() {
                           </option>
                         ))}
                       </NativeSelect>
+                      {subcategoryOptions.length > 0 && (
+                        <MultiSelectFilter
+                          allSelectedByDefault
+                          ariaLabel="Subcategories"
+                          allLabel="All subcategories"
+                          noneLabel="No subcategories"
+                          pluralLabel="subcats"
+                          placeholder="Filter subcategories…"
+                          options={subcategoryOptions}
+                          selected={selectedSubKeys}
+                          onChange={setSelectedSubKeys}
+                          className="min-w-0"
+                          triggerClassName="h-8 w-auto max-w-48 text-xs font-medium md:h-8 md:text-xs"
+                        />
+                      )}
                     </CardTitle>
                     <CardDescription>
-                      {formatMoney(activeCategory.total)} total ·{" "}
-                      {formatMoney(activeCategory.avg)}/mo avg
-                      {activeCategory.peak
-                        ? ` · Peak ${formatShortMonth(activeCategory.peak.month)}`
-                        : ""}
+                      {deepDive.isFiltered &&
+                      deepDive.selectedSubcategoryCount === 0 ? (
+                        <>
+                          No subcategories selected · 0% of{" "}
+                          {activeCategory.name}
+                        </>
+                      ) : (
+                        <>
+                          {formatMoney(deepDive.total)} total ·{" "}
+                          {formatMoney(deepDive.avg)}/mo avg
+                          {deepDive.peak
+                            ? ` · Peak ${formatShortMonth(deepDive.peak.month)}`
+                            : ""}
+                          {deepDive.isFiltered
+                            ? ` · ${formatPercent(deepDive.shareOfCategory)} of ${activeCategory.name}`
+                            : ""}
+                        </>
+                      )}
                     </CardDescription>
                     <CardAction>
                       <Button
                         variant="ghost"
                         size="xs"
+                        disabled={
+                          deepDive.isFiltered &&
+                          deepDive.selectedSubcategoryCount === 0
+                        }
                         onClick={() =>
-                          toTxns({ category: activeCategory.categoryId })
+                          toTxns({
+                            category: activeCategory.categoryId,
+                            ...selectedSubTxnParams,
+                          })
                         }
                       >
                         View txns <ArrowUpRightIcon className="size-3.5" />
@@ -1526,164 +1685,293 @@ export function TrendsView() {
                     </CardAction>
                   </CardHeader>
                   <CardContent className="flex flex-col gap-4">
-                    <ChartContainer
-                      config={{
-                        amount: {
-                          label: activeCategory.name,
-                          color: activeCategoryColor,
-                        },
-                      }}
-                      className="aspect-auto h-40 w-full"
-                    >
-                      <BarChart
-                        data={activeCategory.monthly}
-                        margin={{ left: 0, right: 4, top: 6 }}
-                        onClick={(state) => {
-                          const m = state?.activeLabel
-                            ? String(state.activeLabel)
-                            : ""
-                          if (m) {
-                            navigate("transactions", "list", {
-                              from: m,
-                              to: m,
-                              category: activeCategory.categoryId,
-                              ...(effectiveScope !== "all"
-                                ? { reimbursement: effectiveScope }
-                                : {}),
-                            })
-                          }
-                        }}
-                      >
-                        <CartesianGrid vertical={false} />
-                        <XAxis
-                          dataKey="month"
-                          tickLine={false}
-                          axisLine={false}
-                          tickFormatter={(v) => formatShortMonth(String(v))}
-                        />
-                        <YAxis
-                          tickLine={false}
-                          axisLine={false}
-                          width={44}
-                          tickFormatter={(v: number) => formatCompact(v)}
-                        />
-                        {activeCategory.avg > 0 && (
-                          <ReferenceLine
-                            y={activeCategory.avg}
-                            stroke="var(--muted-foreground)"
-                            strokeDasharray="4 4"
-                            strokeOpacity={0.7}
-                          />
-                        )}
-                        <ChartTooltip
-                          cursor={{ fillOpacity: 0.25 }}
-                          content={
-                            <Tip
-                              labelFormat={(l) => formatShortMonth(String(l))}
-                            />
-                          }
-                        />
-                        <Bar
-                          dataKey="amount"
-                          name={activeCategory.name}
-                          radius={[4, 4, 0, 0]}
-                          className="cursor-pointer"
+                    {deepDive.isFiltered &&
+                    deepDive.selectedSubcategoryCount === 0 ? (
+                      <div className="flex h-40 flex-col items-center justify-center gap-2 rounded-lg border border-dashed text-center">
+                        <p className="text-xs text-muted-foreground">
+                          Select one or more subcategories to view spend &amp;
+                          merchants.
+                        </p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => setSelectedSubKeys(activeSubKeys)}
                         >
-                          {activeCategory.monthly.map((m) => (
-                            <Cell
-                              key={m.month}
-                              fill={
-                                m.isCurrent
-                                  ? `${activeCategoryColor}`
-                                  : activeCategoryColor
-                              }
-                              fillOpacity={m.isCurrent ? 0.6 : 1}
+                          <RotateCcwIcon className="size-3" /> Select all
+                        </Button>
+                      </div>
+                    ) : (
+                      <ChartContainer
+                        config={{
+                          amount: {
+                            label: deepDive.isFiltered
+                              ? selectedSubKeys.length === 1
+                                ? (deepDive.subcategories.find(
+                                    (s) => s.selected
+                                  )?.name ?? activeCategory.name)
+                                : `${activeCategory.name} (${deepDive.selectedSubcategoryCount} subcats)`
+                              : activeCategory.name,
+                            color: activeCategoryColor,
+                          },
+                        }}
+                        className="aspect-auto h-40 w-full"
+                      >
+                        <BarChart
+                          data={deepDive.monthly}
+                          margin={{ left: 0, right: 4, top: 6 }}
+                          onClick={(state) => {
+                            const m = state?.activeLabel
+                              ? String(state.activeLabel)
+                              : ""
+                            if (m) {
+                              navigate("transactions", "list", {
+                                from: m,
+                                to: m,
+                                category: activeCategory.categoryId,
+                                ...selectedSubTxnParams,
+                                ...(effectiveScope !== "all"
+                                  ? { reimbursement: effectiveScope }
+                                  : {}),
+                              })
+                            }
+                          }}
+                        >
+                          <CartesianGrid vertical={false} />
+                          <XAxis
+                            dataKey="month"
+                            tickLine={false}
+                            axisLine={false}
+                            tickFormatter={(v) => formatShortMonth(String(v))}
+                          />
+                          <YAxis
+                            tickLine={false}
+                            axisLine={false}
+                            width={44}
+                            tickFormatter={(v: number) => formatCompact(v)}
+                          />
+                          {deepDive.avg > 0 && (
+                            <ReferenceLine
+                              y={deepDive.avg}
+                              stroke="var(--muted-foreground)"
+                              strokeDasharray="4 4"
+                              strokeOpacity={0.7}
                             />
-                          ))}
-                        </Bar>
-                      </BarChart>
-                    </ChartContainer>
+                          )}
+                          <ChartTooltip
+                            cursor={{ fillOpacity: 0.25 }}
+                            content={
+                              <Tip
+                                labelFormat={(l) => formatShortMonth(String(l))}
+                              />
+                            }
+                          />
+                          <Bar
+                            dataKey="amount"
+                            name={
+                              deepDive.isFiltered
+                                ? selectedSubKeys.length === 1
+                                  ? (deepDive.subcategories.find(
+                                      (s) => s.selected
+                                    )?.name ?? activeCategory.name)
+                                  : `${activeCategory.name} (${deepDive.selectedSubcategoryCount}/${deepDive.totalSubcategoryCount})`
+                                : activeCategory.name
+                            }
+                            radius={[4, 4, 0, 0]}
+                            className="cursor-pointer"
+                          >
+                            {deepDive.monthly.map((m) => (
+                              <Cell
+                                key={m.month}
+                                fill={activeCategoryColor}
+                                fillOpacity={m.isCurrent ? 0.6 : 1}
+                              />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      </ChartContainer>
+                    )}
 
-                    {activeCategory.subcategories.length > 0 && (
+                    {deepDive.subcategories.length > 0 && (
                       <div className="flex flex-col gap-2">
-                        <div className="text-xs font-medium text-muted-foreground">
-                          Subcategories in {activeCategory.name}
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-medium text-muted-foreground">
+                            Subcategories in {activeCategory.name}
+                            {deepDive.isFiltered && (
+                              <span className="ml-1 font-normal tabular-nums">
+                                ({deepDive.selectedSubcategoryCount}/
+                                {deepDive.totalSubcategoryCount})
+                              </span>
+                            )}
+                          </span>
+                          {deepDive.isFiltered ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              onClick={() => setSelectedSubKeys(activeSubKeys)}
+                              className="h-5 px-1.5 text-[11px]"
+                            >
+                              <RotateCcwIcon className="size-3" /> Select all
+                            </Button>
+                          ) : (
+                            deepDive.subcategories.length > 1 && (
+                              <span className="text-[11px] text-muted-foreground">
+                                Click to toggle · 2× to solo
+                              </span>
+                            )
+                          )}
                         </div>
-                        <div className="flex flex-col gap-1.5">
-                          {activeCategory.subcategories
-                            .slice(0, 6)
-                            .map((sc) => (
+                        <div className="flex flex-col gap-1">
+                          {(showAllDeepDiveSubs
+                            ? deepDive.subcategories
+                            : deepDive.subcategories.slice(0, 6)
+                          ).map((sc) => (
+                            <div
+                              key={sc.key}
+                              className={cn(
+                                "group flex items-center gap-1 rounded-md transition-colors hover:bg-muted/60",
+                                !sc.selected && "opacity-45 hover:opacity-75"
+                              )}
+                            >
                               <button
-                                key={sc.subcategoryId || "__none__"}
                                 type="button"
-                                onClick={() =>
-                                  toTxns({
-                                    category: activeCategory.categoryId,
-                                    subcategory: sc.subcategoryId || undefined,
-                                  })
-                                }
-                                className="flex flex-col gap-1 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-muted/60"
+                                aria-pressed={sc.selected}
+                                title="Click to toggle · Double-click to solo"
+                                onClick={() => toggleSubcategory(sc.key)}
+                                onDoubleClick={() => soloSubcategory(sc.key)}
+                                className="flex min-w-0 flex-1 flex-col gap-1 px-1.5 py-1 text-left"
                               >
                                 <div className="flex items-center justify-between gap-2 text-xs">
-                                  <span className="truncate font-medium">
-                                    {sc.name}{" "}
-                                    <span className="font-normal text-muted-foreground">
+                                  <span className="flex min-w-0 items-center gap-1.5">
+                                    <span
+                                      className={cn(
+                                        "flex size-3.5 shrink-0 items-center justify-center rounded border transition-colors",
+                                        sc.selected
+                                          ? "border-transparent text-background"
+                                          : "border-input bg-transparent"
+                                      )}
+                                      style={
+                                        sc.selected
+                                          ? { background: activeCategoryColor }
+                                          : undefined
+                                      }
+                                    >
+                                      {sc.selected && (
+                                        <CheckIcon className="size-2.5 stroke-[3]" />
+                                      )}
+                                    </span>
+                                    <span
+                                      className={cn(
+                                        "truncate font-medium",
+                                        !sc.selected && "line-through",
+                                        !sc.subcategoryId && "italic"
+                                      )}
+                                    >
+                                      {sc.name}
+                                    </span>
+                                    <span className="shrink-0 font-normal text-muted-foreground tabular-nums">
                                       ×{sc.count} · {formatMoney(sc.avg)}/mo
                                     </span>
                                   </span>
                                   <span className="shrink-0 tabular-nums">
                                     {formatMoney(sc.total)}{" "}
                                     <span className="text-muted-foreground">
-                                      {formatPercent(sc.share)}
+                                      {sc.selected
+                                        ? formatPercent(sc.filteredShare)
+                                        : "off"}
                                     </span>
                                   </span>
                                 </div>
                                 <div className="h-1 overflow-hidden rounded-full bg-muted">
                                   <div
-                                    className="h-full rounded-full"
+                                    className="h-full rounded-full transition-all"
                                     style={{
-                                      width: `${Math.min(100, Math.max(0, sc.share * 100))}%`,
+                                      width: sc.selected
+                                        ? `${Math.min(100, Math.max(0, sc.filteredShare * 100))}%`
+                                        : "0%",
                                       background: activeCategoryColor,
                                     }}
                                   />
                                 </div>
                               </button>
-                            ))}
+                              <button
+                                type="button"
+                                aria-label={`View transactions for ${sc.name}`}
+                                title={`View ${sc.name} transactions`}
+                                onClick={() =>
+                                  toTxns({
+                                    category: activeCategory.categoryId,
+                                    subcategory:
+                                      sc.subcategoryId || NO_SUBCATEGORY,
+                                  })
+                                }
+                                className="mr-1 shrink-0 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+                              >
+                                <ArrowUpRightIcon className="size-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                          {deepDive.subcategories.length > 6 && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              onClick={() => setShowAllDeepDiveSubs((v) => !v)}
+                              className="self-start text-xs"
+                            >
+                              {showAllDeepDiveSubs
+                                ? "Show less"
+                                : `Show all ${deepDive.subcategories.length} subcategories`}
+                            </Button>
+                          )}
                         </div>
                       </div>
                     )}
 
-                    {activeCategory.topMerchants.length > 0 && (
+                    {(deepDive.topMerchants.length > 0 ||
+                      (deepDive.isFiltered &&
+                        deepDive.selectedSubcategoryCount > 0 &&
+                        activeCategory.topMerchants.length > 0)) && (
                       <div className="flex flex-col gap-2 border-t pt-3">
                         <div className="text-xs font-medium text-muted-foreground">
-                          Top merchants in {activeCategory.name}
+                          {deepDive.isFiltered
+                            ? `Top merchants in selected ${activeCategory.name}`
+                            : `Top merchants in ${activeCategory.name}`}
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {activeCategory.topMerchants.map((m) => (
-                            <button
-                              key={m.merchantId}
-                              type="button"
-                              onClick={() =>
-                                toTxns({
-                                  category: activeCategory.categoryId,
-                                  merchants: m.merchantId,
-                                })
-                              }
-                              className="inline-flex items-center gap-1.5 rounded-full border bg-muted/20 px-2.5 py-1 text-xs transition-colors hover:bg-muted/60"
-                            >
-                              <MerchantAvatar
-                                merchantId={m.merchantId}
-                                name={m.name}
-                                lookup={lookup}
-                                size="xs"
-                              />
-                              <span className="font-medium">{m.name}</span>
-                              <span className="text-muted-foreground tabular-nums">
-                                {formatCompact(m.total)}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
+                        {deepDive.topMerchants.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {deepDive.topMerchants.map((m) => (
+                              <button
+                                key={m.merchantId}
+                                type="button"
+                                onClick={() =>
+                                  toTxns({
+                                    category: activeCategory.categoryId,
+                                    merchants: m.merchantId,
+                                    ...selectedSubTxnParams,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-full border bg-muted/20 px-2.5 py-1 text-xs transition-colors hover:bg-muted/60"
+                              >
+                                <MerchantAvatar
+                                  merchantId={m.merchantId}
+                                  name={m.name}
+                                  lookup={lookup}
+                                  size="xs"
+                                />
+                                <span className="font-medium">{m.name}</span>
+                                <span className="text-muted-foreground tabular-nums">
+                                  {formatCompact(m.total)}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-muted-foreground">
+                            No tagged merchants in the selected subcategories.
+                          </p>
+                        )}
                       </div>
                     )}
                   </CardContent>
