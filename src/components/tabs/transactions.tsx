@@ -310,7 +310,7 @@ function MerchantMultiSelect({ merchants, selected, onChange, lookup }: { mercha
   )
 }
 
-function FilterBar({ filter, onChange, lookup }: { filter: TransactionFilter; onChange: (f: TransactionFilter) => void; lookup: Lookup }) {
+function FilterBar({ filter, onChange, lookup, focusedTxn }: { filter: TransactionFilter; onChange: (f: TransactionFilter) => void; lookup: Lookup; focusedTxn?: Transaction }) {
   const { config, merchants } = useAppData()
   const activeTypeIds = filter.typeIds?.length ? filter.typeIds : filter.typeId ? [filter.typeId] : []
   const categories = activeTypeIds.length ? config.categories.filter((c) => activeTypeIds.includes(c.typeId)) : config.categories
@@ -438,6 +438,14 @@ function FilterBar({ filter, onChange, lookup }: { filter: TransactionFilter; on
       </div>
       {active.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
+          {filter.id && (
+            <Badge variant="secondary" className="gap-1">
+              {focusedTxn ? `${txnTitle(focusedTxn, lookup)} · ${formatDay(focusedTxn.date)}` : "Single transaction"}
+              <button type="button" aria-label="Remove transaction filter" onClick={() => onChange({ ...filter, id: undefined })}>
+                <XIcon className="size-3" />
+              </button>
+            </Badge>
+          )}
           {filter.typeIds?.map((id) => (
             <Badge key={id} variant="secondary" className="gap-1">
               {typeName(id, lookup)}
@@ -548,7 +556,7 @@ function FilterBar({ filter, onChange, lookup }: { filter: TransactionFilter; on
   )
 }
 
-function filterFromParams(params: URLSearchParams): TransactionFilter {
+export function filterFromParams(params: URLSearchParams): TransactionFilter {
   const typesParam = params.get("types")
   const typeIds = typesParam ? typesParam.split(",").filter(Boolean) : undefined
   const subcategoriesParam = params.get("subcategories")
@@ -565,6 +573,7 @@ function filterFromParams(params: URLSearchParams): TransactionFilter {
   const datesParam = params.get("dates")
   const dates = datesParam ? datesParam.split(",").filter(isYmd) : undefined
   return {
+    id: params.get("txn") ?? undefined,
     search: params.get("q") ?? undefined,
     merchantIds: merchantIds?.length ? merchantIds : undefined,
     categoryId: params.get("category") ?? undefined,
@@ -583,7 +592,7 @@ function filterFromParams(params: URLSearchParams): TransactionFilter {
   }
 }
 
-function listParamsFromState(range: RangeState, filter: TransactionFilter): Record<string, string | undefined> {
+export function listParamsFromState(range: RangeState, filter: TransactionFilter): Record<string, string | undefined> {
   const merchantIds = filter.merchantIds?.length ? filter.merchantIds : filter.merchantId ? [filter.merchantId] : undefined
   const subcategoryIds = filter.subcategoryIds?.length ? filter.subcategoryIds : undefined
   const tags = filter.tags?.length ? filter.tags : filter.tag ? [filter.tag] : undefined
@@ -591,6 +600,7 @@ function listParamsFromState(range: RangeState, filter: TransactionFilter): Reco
     preset: range.preset !== "this-month" ? range.preset : undefined,
     from: range.preset === "custom" ? range.range.from : undefined,
     to: range.preset === "custom" ? range.range.to : undefined,
+    txn: filter.id,
     q: filter.search || undefined,
     type: !filter.typeIds?.length ? filter.typeId : undefined,
     types: filter.typeIds?.length ? filter.typeIds.join(",") : undefined,
@@ -626,12 +636,18 @@ function ListView({ route }: { route: Route }) {
   })
 
   React.useEffect(() => {
-    writeStored<StoredListState>("txns-list", { range, filter })
+    // Keep single-transaction focus in the URL hash for reloads, but don't trap future bare visits to Transactions.
+    const persistedFilter = filter.id ? { ...filter, id: undefined } : filter
+    writeStored<StoredListState>("txns-list", { range, filter: persistedFilter })
     const href = routeHref("transactions", "list", listParamsFromState(range, filter))
     if (href !== window.location.hash) window.history.replaceState(null, "", href)
   }, [range, filter])
 
   const { transactions, loading, error } = useTransactions(range.range)
+  const focusedTxn = React.useMemo(
+    () => (filter.id ? transactions.find((t) => t.id === filter.id) : undefined),
+    [transactions, filter.id]
+  )
   const shown = React.useMemo(() => filterTransactions(transactions, filter, lookup), [transactions, filter, lookup])
   const s = summarize(shown, lookup)
 
@@ -643,7 +659,7 @@ function ListView({ route }: { route: Route }) {
           <PlusIcon /> Add transaction
         </Button>
       </div>
-      <FilterBar filter={filter} onChange={setFilter} lookup={lookup} />
+      <FilterBar filter={filter} onChange={setFilter} lookup={lookup} focusedTxn={focusedTxn} />
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
         <span>
           {shown.length} transaction{shown.length === 1 ? "" : "s"}

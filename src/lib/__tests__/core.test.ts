@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import { filterFromParams, listParamsFromState } from "../../components/tabs/transactions"
 import { accountBalances, clearReview, collectReviewBuckets, filterTransactions, monthlySeries, netGroupSum, NO_MERCHANT, summarize } from "../analytics"
 import { budgetStatuses, budgetTotals } from "../budgets"
 import { defaultConfig } from "../defaults"
@@ -100,6 +101,22 @@ describe("summarize", () => {
     expect(filterTransactions(txns, { subcategoryIds: ["clothes", "flight"] }, lookup)).toHaveLength(2)
     expect(filterTransactions(txns, { locationIds: ["ahmedabad", "goa"] }, lookup)).toHaveLength(2)
     expect(filterTransactions(txns, { minAmount: 500, maxAmount: 2000 }, lookup)).toHaveLength(1)
+  })
+
+  it("isolates a single transaction by id even when date, merchant, category, tags and amount match", () => {
+    const target = txn({ id: "txn-target", date: "2026-11-29", amount: 624, categoryId: "food", subcategoryId: "online-order", merchantId: "zomato", tags: ["poha"] })
+    const sibling = txn({ id: "txn-sibling", date: "2026-11-29", amount: 624, categoryId: "food", subcategoryId: "online-order", merchantId: "zomato", tags: ["poha"] })
+    const otherDay = txn({ id: "txn-other", date: "2026-12-19", amount: 227, categoryId: "food", subcategoryId: "online-order", merchantId: "zomato", tags: ["poha"] })
+    expect(filterTransactions([target, sibling, otherDay], { id: "txn-target" }, lookup)).toEqual([target])
+    expect(filterTransactions([target, sibling, otherDay], { id: "missing" }, lookup)).toEqual([])
+  })
+
+  it("round-trips the txn query parameter for single-transaction list links", () => {
+    const parsed = filterFromParams(new URLSearchParams("from=2026-11&to=2026-11&txn=txn-target"))
+    expect(parsed.id).toBe("txn-target")
+    const serialized = listParamsFromState({ preset: "custom", range: { from: "2026-11", to: "2026-11" } }, parsed)
+    expect(serialized).toMatchObject({ from: "2026-11", to: "2026-11", txn: "txn-target" })
+    expect(listParamsFromState({ preset: "custom", range: { from: "2026-11", to: "2026-11" } }, { ...parsed, id: undefined }).txn).toBeUndefined()
   })
 })
 
