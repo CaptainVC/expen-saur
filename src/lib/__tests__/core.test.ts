@@ -230,12 +230,49 @@ describe("accountBalances and cashflow", () => {
     expect(ms[0].payrollInvested).toBe(12000)
     expect(ms[0].netCashflow).toBe(37500)
   })
+
+  it("excludes EPF and Corporate NPS from net cashflow and liquid balances even when logged with a bank source, while keeping voluntary bank-funded NPS in bank outflows", () => {
+    const cfg = defaultConfig()
+    const l = buildLookup(cfg, [])
+    const txns: Transaction[] = [
+      txn({ date: "2026-12-28", amount: 100000, typeId: "income", categoryId: "salary", sourceId: "bank-1" }),
+      txn({ date: "2026-12-10", amount: 20000, typeId: "expense", categoryId: "food", sourceId: "bank-1" }),
+      txn({ date: "2026-12-03", amount: 15000, typeId: "investment", categoryId: "mutual-fund", subcategoryId: "mf-sip", sourceId: "bank-1" }),
+      // Logged with bank-1 instead of payroll — still pre-salary payroll deductions
+      txn({ date: "2026-12-28", amount: 16884, typeId: "investment", categoryId: "retirement", subcategoryId: "epf", sourceId: "bank-1" }),
+      txn({ date: "2026-12-28", amount: 9849, typeId: "investment", categoryId: "retirement", subcategoryId: "corporate-nps", sourceId: "bank-1" }),
+      // Voluntary NPS paid out of wallet — post-salary outflow
+      txn({ date: "2026-12-18", amount: 250, typeId: "investment", categoryId: "retirement", subcategoryId: "nps-voluntary", sourceId: "wallet-1" }),
+    ]
+
+    const sum = summarize(txns, l)
+    expect(sum.bankInvested).toBe(15250)
+    expect(sum.epfInvested).toBe(16884)
+    expect(sum.npsInvested).toBe(9849)
+    expect(sum.payrollInvested).toBe(26733)
+    expect(sum.invested).toBe(15250 + 26733)
+    expect(sum.netCashflow).toBe(100000 - 20000 - 15250)
+
+    const [dec] = monthlySeries(txns, { from: "2026-12", to: "2026-12" }, l)
+    expect(dec.bankInvested).toBe(15250)
+    expect(dec.epfInvested).toBe(16884)
+    expect(dec.npsInvested).toBe(9849)
+    expect(dec.payrollInvested).toBe(26733)
+    expect(dec.netCashflow).toBe(64750)
+
+    const bal = accountBalances(cfg.sources, txns, l)
+    const byId = new Map(bal.accounts.map((a) => [a.source.id, a.balance]))
+    expect(byId.get("bank-1")).toBe(100000 - 20000 - 15000)
+    expect(byId.get("wallet-1")).toBe(-250)
+    expect(bal.netLiquidCash).toBe(64750)
+  })
 })
 
 describe("defaultConfig", () => {
   it("produces a valid taxonomy with no duplicate ids or broken parent links", () => {
     const cfg = defaultConfig()
     expect(validateConfig(cfg)).toEqual([])
+    expect(cfg.sources.some((s) => s.id === "payroll" && s.kind === "payroll")).toBe(true)
     expect(cfg.categories.some((c) => c.id === "education" && c.typeId === "expense")).toBe(true)
     expect(cfg.categories.some((c) => c.id === "fitness" && c.typeId === "expense" && c.name === "Sports & Fitness")).toBe(true)
     expect(cfg.subcategories.some((s) => s.id === "gym" && s.categoryId === "fitness")).toBe(true)

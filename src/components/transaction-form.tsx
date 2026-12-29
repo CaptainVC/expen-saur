@@ -6,6 +6,7 @@ import { ConfirmButton, FormField, NativeSelect, Sheet, TextInput } from "@/comp
 import { MerchantAvatar } from "@/components/merchant-avatar"
 import { Button } from "@/components/ui/button"
 import { useAppData } from "@/hooks/use-data"
+import { PAYROLL_DEDUCTED_SUBCATEGORIES } from "@/lib/analytics"
 import { isYmd, todayYmd } from "@/lib/dates"
 import { newId, slugId } from "@/lib/ids"
 import { findMerchant, suggestMerchants } from "@/lib/merchants"
@@ -120,6 +121,27 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
   const amountRef = React.useRef<HTMLInputElement>(null)
   const merchantInputRef = React.useRef<HTMLInputElement>(null)
   const merchantListRef = React.useRef<HTMLUListElement>(null)
+
+  const defaultLiquidSourceId = React.useMemo(
+    () => activeItems(config.sources).find((s) => s.kind !== "app_wallet" && s.kind !== "payroll")?.id ?? "",
+    [config.sources]
+  )
+  const defaultPayrollSourceId = React.useMemo(
+    () => activeItems(config.sources).find((s) => s.kind === "payroll")?.id ?? "",
+    [config.sources]
+  )
+
+  const handleSubcategoryChange = (nextSubId: string) => {
+    setD((p) => {
+      if (PAYROLL_DEDUCTED_SUBCATEGORIES.has(nextSubId) && defaultPayrollSourceId) {
+        return { ...p, subcategoryId: nextSubId, sourceId: defaultPayrollSourceId }
+      }
+      if (!PAYROLL_DEDUCTED_SUBCATEGORIES.has(nextSubId) && lookup.sources.get(p.sourceId)?.kind === "payroll" && defaultLiquidSourceId) {
+        return { ...p, subcategoryId: nextSubId, sourceId: defaultLiquidSourceId }
+      }
+      return { ...p, subcategoryId: nextSubId }
+    })
+  }
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }))
   const type = lookup.types.get(d.typeId)
@@ -426,7 +448,13 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
               <button
                 type="button"
                 key={t.id}
-                onClick={() => setD((p) => ({ ...p, typeId: t.id, categoryId: p.typeId === t.id ? p.categoryId : "", subcategoryId: p.typeId === t.id ? p.subcategoryId : "" }))}
+                onClick={() =>
+                  setD((p) => {
+                    if (p.typeId === t.id) return p
+                    const resetPayroll = lookup.sources.get(p.sourceId)?.kind === "payroll" && defaultLiquidSourceId
+                    return { ...p, typeId: t.id, categoryId: "", subcategoryId: "", ...(resetPayroll ? { sourceId: defaultLiquidSourceId } : {}) }
+                  })
+                }
                 className={cn("rounded-full border px-3 py-1.5 text-sm", d.typeId === t.id ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}
               >
                 {t.name}
@@ -437,7 +465,15 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
 
         <div className="grid grid-cols-2 gap-3">
           <FormField label="Category">
-            <NativeSelect value={d.categoryId} onChange={(e) => setD((p) => ({ ...p, categoryId: e.target.value, subcategoryId: "" }))}>
+            <NativeSelect
+              value={d.categoryId}
+              onChange={(e) =>
+                setD((p) => {
+                  const resetPayroll = lookup.sources.get(p.sourceId)?.kind === "payroll" && defaultLiquidSourceId
+                  return { ...p, categoryId: e.target.value, subcategoryId: "", ...(resetPayroll ? { sourceId: defaultLiquidSourceId } : {}) }
+                })
+              }
+            >
               <option value="">Select…</option>
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -447,7 +483,7 @@ function TransactionFormBody({ open, onClose, initial }: { open: boolean; onClos
             </NativeSelect>
           </FormField>
           <FormField label="Subcategory">
-            <NativeSelect value={d.subcategoryId} disabled={!subcategories.length} onChange={(e) => set("subcategoryId", e.target.value)}>
+            <NativeSelect value={d.subcategoryId} disabled={!subcategories.length} onChange={(e) => handleSubcategoryChange(e.target.value)}>
               <option value="">{subcategories.length ? "None" : "—"}</option>
               {subcategories.map((s) => (
                 <option key={s.id} value={s.id}>

@@ -80,7 +80,7 @@ const CashflowTip = ({
         {row.epfInvested > 0 && (
           <div className="flex items-center justify-between gap-3">
             <span className="flex items-center gap-1.5 text-muted-foreground">
-              <span className="size-2 rounded-full" style={{ background: CASHFLOW_COLORS.epf }} /> EPF
+              <span className="size-2 rounded-full" style={{ background: CASHFLOW_COLORS.epf }} /> EPF (payroll)
             </span>
             <span className="tabular-nums">{formatMoney(row.epfInvested)}</span>
           </div>
@@ -88,7 +88,7 @@ const CashflowTip = ({
         {row.npsInvested > 0 && (
           <div className="flex items-center justify-between gap-3">
             <span className="flex items-center gap-1.5 text-muted-foreground">
-              <span className="size-2 rounded-full" style={{ background: CASHFLOW_COLORS.nps }} /> NPS
+              <span className="size-2 rounded-full" style={{ background: CASHFLOW_COLORS.nps }} /> NPS (payroll)
             </span>
             <span className="tabular-nums">{formatMoney(row.npsInvested)}</span>
           </div>
@@ -363,7 +363,15 @@ export function CashflowView({ range }: { range: RangeState }) {
           icon={ScaleIcon}
           value={`${s.netCashflow >= 0 ? "+" : "−"}${formatMoney(Math.abs(s.netCashflow))}`}
           tone={s.netCashflow >= 0 ? "positive" : "negative"}
-          hint={savingsRate !== null ? `${formatPercent(savingsRate)} saved before investments` : "Inflow − spent − bank invested"}
+          hint={
+            savingsRate !== null
+              ? hasPayroll
+                ? `${formatPercent(savingsRate)} saved · excl. payroll EPF/NPS`
+                : `${formatPercent(savingsRate)} saved before investments`
+              : hasPayroll
+                ? "Inflow − spent − bank invested (excl. EPF/NPS)"
+                : "Inflow − spent − bank invested"
+          }
         />
       </div>
 
@@ -435,7 +443,9 @@ export function CashflowView({ range }: { range: RangeState }) {
       <Card>
         <CardHeader>
           <CardTitle>Monthly cashflow</CardTitle>
-          <CardDescription>Click any month to inspect its transactions</CardDescription>
+          <CardDescription>
+            Click any month to inspect its transactions{hasPayroll ? " · Net cashflow excludes payroll-deducted EPF & NPS" : ""}
+          </CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <table className="w-full text-sm">

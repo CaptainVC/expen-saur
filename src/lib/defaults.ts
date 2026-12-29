@@ -189,6 +189,7 @@ export function defaultConfig(): AppConfig {
       { id: "card-1", name: "Credit Card", kind: "credit_card" },
       { id: "cash", name: "Cash", kind: "cash" },
       { id: "app-wallet-1", name: "App Wallet", kind: "app_wallet" },
+      { id: "payroll", name: "Payroll / Statutory", kind: "payroll" },
     ],
     tags: named([
       ["necessary", "Necessary"],

@@ -2,6 +2,19 @@ import { daysInMonth, monthOf, monthsBetween, type MonthRange } from "./dates"
 import { isCategorizedRefund, isForOthers, isNonReimbursable, isRefund, isReimbursable, isSpend, kindOf, reimbursementKindOf, type Lookup } from "./taxonomy"
 import type { PaymentSource, Transaction } from "./types"
 
+/** Investment subcategories deducted at payroll before in-hand salary enters a bank account. */
+export const PAYROLL_DEDUCTED_SUBCATEGORIES = new Set(["epf", "corporate-nps"])
+
+/**
+ * True when an investment is deducted at payroll before in-hand salary reaches liquid accounts
+ * (explicit `payroll` source, or inherently pre-salary EPF / Corporate NPS subcategories).
+ */
+export function isPayrollInvestment(t: Transaction, lookup: Lookup): boolean {
+  if (kindOf(t, lookup) !== "investment") return false
+  if (lookup.sources.get(t.sourceId)?.kind === "payroll") return true
+  return !!t.subcategoryId && PAYROLL_DEDUCTED_SUBCATEGORIES.has(t.subcategoryId)
+}
+
 export type Summary = {
   /** Gross expense-kind spending. */
   spent: number
@@ -79,7 +92,7 @@ export function summarize(txns: Transaction[], lookup: Lookup): Summary {
       }
       case "investment":
         s.invested += t.amount
-        if (lookup.sources.get(t.sourceId)?.kind === "payroll") {
+        if (isPayrollInvestment(t, lookup)) {
           s.payrollInvested += t.amount
           if (t.subcategoryId === "epf") s.epfInvested += t.amount
           else if (t.subcategoryId === "corporate-nps" || t.subcategoryId === "nps-voluntary") s.npsInvested += t.amount
@@ -203,7 +216,7 @@ export function monthlySeries(txns: Transaction[], range: MonthRange, lookup: Lo
       if (isCategorizedRefund(t, lookup)) row.byCategory[t.categoryId] = (row.byCategory[t.categoryId] ?? 0) - t.amount
     } else if (kindOf(t, lookup) === "investment") {
       row.invested += t.amount
-      if (lookup.sources.get(t.sourceId)?.kind === "payroll") {
+      if (isPayrollInvestment(t, lookup)) {
         row.payrollInvested += t.amount
         if (t.subcategoryId === "epf") row.epfInvested += t.amount
         else if (t.subcategoryId === "corporate-nps" || t.subcategoryId === "nps-voluntary") row.npsInvested += t.amount
@@ -287,9 +300,11 @@ export function accountBalances(sources: PaymentSource[], txns: Transaction[], l
         else a.outflows += t.amount
       })
     } else if (k === "investment") {
-      apply(t.sourceId, t.date, (a) => {
-        a.outflows += t.amount
-      })
+      if (!isPayrollInvestment(t, lookup)) {
+        apply(t.sourceId, t.date, (a) => {
+          a.outflows += t.amount
+        })
+      }
     } else if (k === "transfer") {
       if (ref) {
         apply(t.sourceId, t.date, (a) => {
