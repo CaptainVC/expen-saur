@@ -26,7 +26,7 @@ const categories: Category[] = [
   { id: "mutual-fund", typeId: "investment", name: "Mutual Fund" },
   { id: "us-stocks", typeId: "investment", name: "US Stocks" },
   { id: "lic", typeId: "investment", name: "LIC / Endowment" },
-  { id: "retirement", typeId: "investment", name: "Retirement (EPF / NPS)" },
+  { id: "retirement", typeId: "investment", name: "Retirement" },
   { id: "inter-account", typeId: "transfer", name: "Inter Account Transfer" },
   { id: "app-wallet", typeId: "transfer", name: "App Wallet Transfer" },
   { id: "pass-through", typeId: "transfer", name: "Pass-through Transfer" },
