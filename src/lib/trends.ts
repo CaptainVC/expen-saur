@@ -130,6 +130,41 @@ export type CategoryTrend = {
   }[]
 }
 
+/** Sentinel subcategory key matching transactions without a subcategory set. */
+export const NO_SUBCATEGORY = "__none__"
+
+export type CategoryDeepDiveSubcategory = SubcategoryTrend & {
+  /** Non-empty key (`subcategoryId || NO_SUBCATEGORY`). */
+  key: string
+  selected: boolean
+  /** Share of the currently selected total (0 when excluded or selected total <= 0). */
+  filteredShare: number
+}
+
+export type CategoryDeepDive = {
+  categoryId: string
+  name: string
+  isFiltered: boolean
+  totalSubcategoryCount: number
+  selectedSubcategoryCount: number
+  total: number
+  shareOfCategory: number
+  avg: number
+  txCount: number
+  activeMonthCount: number
+  momentumPct: number | null
+  momentumDelta: number
+  monthly: { month: string; amount: number; isCurrent: boolean }[]
+  peak: { month: string; amount: number } | null
+  subcategories: CategoryDeepDiveSubcategory[]
+  topMerchants: {
+    merchantId: string
+    name: string
+    total: number
+    count: number
+  }[]
+}
+
 export type RecurringTrendItem = {
   key: string
   label: string
@@ -707,6 +742,163 @@ export function computeCategoryTrends(
       topMerchants,
     }
   })
+}
+
+/**
+ * Recompute Category Deep-Dive metrics (spend, monthly curve, avg, peak, momentum,
+ * and top merchants) restricted to `selectedSubIds`. Passing `null` (or all keys)
+ * keeps the unfiltered category view.
+ */
+export function computeCategoryDeepDive({
+  category,
+  selectedSubIds,
+  monthRows,
+  benchmarkMonths,
+  transactions,
+  lookup,
+}: {
+  category: CategoryTrend
+  selectedSubIds: readonly string[] | null
+  monthRows: TrendMonthRow[]
+  benchmarkMonths: TrendMonthRow[]
+  transactions: Transaction[]
+  lookup: Lookup
+}): CategoryDeepDive {
+  const allKeys = category.subcategories.map(
+    (sc) => sc.subcategoryId || NO_SUBCATEGORY
+  )
+  const allKeySet = new Set(allKeys)
+  const selectedSet =
+    selectedSubIds === null
+      ? allKeySet
+      : new Set(selectedSubIds.filter((id) => allKeySet.has(id)))
+  const isFiltered = allKeys.length > 0 && selectedSet.size < allKeys.length
+
+  if (!isFiltered) {
+    return {
+      categoryId: category.categoryId,
+      name: category.name,
+      isFiltered: false,
+      totalSubcategoryCount: allKeys.length,
+      selectedSubcategoryCount: allKeys.length,
+      total: category.total,
+      shareOfCategory: 1,
+      avg: category.avg,
+      txCount: category.txCount,
+      activeMonthCount: category.activeMonthCount,
+      momentumPct: category.momentumPct,
+      momentumDelta: category.momentumDelta,
+      monthly: category.monthly,
+      peak: category.peak,
+      subcategories: category.subcategories.map((sc) => ({
+        ...sc,
+        key: sc.subcategoryId || NO_SUBCATEGORY,
+        selected: true,
+        filteredShare: sc.share,
+      })),
+      topMerchants: category.topMerchants,
+    }
+  }
+
+  const filteredTxns =
+    selectedSet.size === 0
+      ? []
+      : transactions.filter(
+          (t) =>
+            t.categoryId === category.categoryId &&
+            (isSpend(t, lookup) || isCategorizedRefund(t, lookup)) &&
+            selectedSet.has(t.subcategoryId || NO_SUBCATEGORY)
+        )
+
+  const byMonth = new Map<string, number>()
+  let rawTotal = 0
+  let txCount = 0
+  for (const t of filteredTxns) {
+    const m = monthOf(t.date)
+    if (isSpend(t, lookup)) {
+      rawTotal += t.amount
+      txCount++
+      byMonth.set(m, (byMonth.get(m) ?? 0) + t.amount)
+    } else {
+      rawTotal -= t.amount
+      byMonth.set(m, (byMonth.get(m) ?? 0) - t.amount)
+    }
+  }
+  const total = r2(rawTotal)
+
+  const benchSet = new Set(benchmarkMonths.map((r) => r.month))
+  const benchRows = monthRows.filter((r) => benchSet.has(r.month))
+  const denom =
+    benchRows.length || monthRows.filter((r) => r.hasActivity).length || 1
+
+  const monthly = monthRows.map((r) => ({
+    month: r.month,
+    amount: r2(Math.max(0, byMonth.get(r.month) ?? 0)),
+    isCurrent: r.isCurrent,
+  }))
+  const benchSeries = benchRows.map((r) =>
+    Math.max(0, byMonth.get(r.month) ?? 0)
+  )
+  const avg = r2(benchSeries.reduce((a, x) => a + x, 0) / denom)
+  const activeMonthCount = monthly.filter((m) => m.amount > 0).length
+  const { pct: momentumPct, delta: momentumDelta } =
+    splitHalfMomentum(benchSeries)
+
+  const peakSource = benchRows.length
+    ? monthly.filter((m) => benchSet.has(m.month))
+    : monthly
+  const peak =
+    peakSource
+      .filter((m) => m.amount > 0)
+      .sort((a, b) => b.amount - a.amount)[0] ?? null
+
+  const topMerchants = netGroupSum(
+    filteredTxns.filter((t) => t.merchantId),
+    (t) => t.merchantId,
+    lookup
+  )
+    .slice(0, 5)
+    .map((m) => ({
+      merchantId: m.key,
+      name: lookup.merchants.get(m.key)?.name ?? m.key,
+      total: m.amount,
+      count: m.count,
+    }))
+
+  const positiveTotal = Math.max(0, total)
+  const shareOfCategory =
+    category.total > 0 ? positiveTotal / category.total : 0
+
+  return {
+    categoryId: category.categoryId,
+    name: category.name,
+    isFiltered: true,
+    totalSubcategoryCount: allKeys.length,
+    selectedSubcategoryCount: selectedSet.size,
+    total,
+    shareOfCategory,
+    avg,
+    txCount,
+    activeMonthCount,
+    momentumPct,
+    momentumDelta,
+    monthly,
+    peak: peak ? { month: peak.month, amount: peak.amount } : null,
+    subcategories: category.subcategories.map((sc) => {
+      const key = sc.subcategoryId || NO_SUBCATEGORY
+      const selected = selectedSet.has(key)
+      return {
+        ...sc,
+        key,
+        selected,
+        filteredShare:
+          selected && positiveTotal > 0
+            ? Math.max(0, sc.total) / positiveTotal
+            : 0,
+      }
+    }),
+    topMerchants,
+  }
 }
 
 export function computeRecurringTrends(
