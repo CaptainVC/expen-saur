@@ -967,17 +967,27 @@ export function BreakdownView({ range }: { range: RangeState }) {
                 {rankRows.length === 0 ? (
                   <p className="py-10 text-center text-xs text-muted-foreground">No data for this dimension.</p>
                 ) : (
-                  <ChartContainer config={chartCfg} className="aspect-auto h-64 w-full">
+                  <ChartContainer config={chartCfg} className="aspect-auto h-72 w-full">
                     <BarChart data={rankRows} layout="vertical" margin={{ left: 4, right: 12, top: 4, bottom: 4 }}>
                       <CartesianGrid horizontal={false} />
                       <XAxis type="number" tickLine={false} axisLine={false} tickFormatter={(v: number) => formatCompact(v)} />
                       <YAxis
                         type="category"
                         dataKey="name"
-                        width={125}
+                        width={140}
+                        interval={0}
                         tickLine={false}
                         axisLine={false}
-                        tickFormatter={(v: string) => (v.length > 18 ? `${v.slice(0, 17)}…` : v)}
+                        tick={({ x, y, payload }) => {
+                          const raw = String(payload?.value ?? "")
+                          const label = raw.length > 18 ? `${raw.slice(0, 17)}…` : raw
+                          return (
+                            <text x={x} y={y} dy="0.35em" textAnchor="end" className="fill-muted-foreground text-xs">
+                              {raw !== label && <title>{raw}</title>}
+                              {label}
+                            </text>
+                          )
+                        }}
                       />
                       <ChartTooltip content={<Tip />} />
                       <Bar
