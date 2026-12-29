@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAppData, useTransactions } from "@/hooks/use-data"
 import { useNavigate, type Route } from "@/hooks/use-route"
-import { groupSum, spendOnly } from "@/lib/analytics"
+import { netGroupSum } from "@/lib/analytics"
 import { budgetAmountFor, budgetStatuses, budgetTotals, type BudgetStatus } from "@/lib/budgets"
 import { currentMonth, isMonth } from "@/lib/dates"
 import { formatMoney, formatMonth, formatPercent } from "@/lib/format"
@@ -48,10 +48,11 @@ function Overview({ month, setMonth }: { month: string; setMonth: (m: string) =>
   const statuses = budgetStatuses(budgets, transactions, month, lookup)
   const totals = budgetTotals(statuses)
   const budgetedCats = new Set(budgets.map((b) => b.categoryId))
-  const unbudgeted = groupSum(
-    spendOnly(transactions, lookup).filter((t) => !budgetedCats.has(t.categoryId)),
-    (t) => t.categoryId
-  )
+  const unbudgeted = netGroupSum(
+    transactions.filter((t) => !budgetedCats.has(t.categoryId)),
+    (t) => t.categoryId,
+    lookup
+  ).filter((g) => g.amount > 0)
 
   // Category budgets first, each followed by its subcategory budgets.
   const ordered = [...statuses].sort((a, b) => categoryName(a.budget.categoryId, lookup).localeCompare(categoryName(b.budget.categoryId, lookup)) || (a.budget.subcategoryId ? 1 : 0) - (b.budget.subcategoryId ? 1 : 0))

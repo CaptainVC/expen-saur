@@ -2171,7 +2171,11 @@ export function TrendsView() {
                             type="button"
                             onClick={() =>
                               item.merchantId
-                                ? toTxns({ merchants: item.merchantId })
+                                ? toTxns({
+                                    merchants: item.merchantId,
+                                    category: item.categoryId,
+                                    subcategory: item.subcategoryId,
+                                  })
                                 : toTxns({
                                     category: item.categoryId,
                                     subcategory: item.subcategoryId,

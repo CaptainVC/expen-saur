@@ -720,7 +720,8 @@ export function computeRecurringTrends(
     label: string
     merchantId?: string
     categoryId: string
-    subcategoryId?: string
+    subcategories: Set<string>
+    hasRecurringSubcategory: boolean
     taggedRecurring: boolean
     byMonth: Map<string, { amount: number; count: number }>
   }
@@ -728,16 +729,18 @@ export function computeRecurringTrends(
   const buckets = new Map<string, Bucket>()
 
   for (const t of transactions) {
-    if (!isSpend(t, lookup)) continue
+    const spend = isSpend(t, lookup)
+    const refund = isCategorizedRefund(t, lookup)
+    if (!spend && !refund) continue
     const taggedRecurring = !!t.tags?.includes("recurring")
     let key: string
     let label: string
     if (t.merchantId) {
-      key = `m:${t.merchantId}`
+      key = `m:${t.merchantId}:${t.categoryId}`
       label = lookup.merchants.get(t.merchantId)?.name ?? t.merchantId
     } else if (t.payee?.trim()) {
       const clean = t.payee.trim()
-      key = `p:${clean.toLowerCase()}`
+      key = `p:${clean.toLowerCase()}:${t.categoryId}`
       label = clean
     } else if (
       taggedRecurring ||
@@ -757,14 +760,27 @@ export function computeRecurringTrends(
       label,
       merchantId: t.merchantId,
       categoryId: t.categoryId,
-      subcategoryId: t.subcategoryId,
-      taggedRecurring,
+      subcategories: new Set<string>(),
+      hasRecurringSubcategory: false,
+      taggedRecurring: false,
       byMonth: new Map(),
     }
-    if (taggedRecurring) b.taggedRecurring = true
+    if (spend) {
+      if (taggedRecurring) b.taggedRecurring = true
+      if (t.subcategoryId) {
+        b.subcategories.add(t.subcategoryId)
+        if (RECURRING_SUBCATEGORIES.has(t.subcategoryId)) {
+          b.hasRecurringSubcategory = true
+        }
+      }
+    }
     const prev = b.byMonth.get(m) ?? { amount: 0, count: 0 }
-    prev.amount += t.amount
-    prev.count++
+    if (spend) {
+      prev.amount += t.amount
+      prev.count++
+    } else {
+      prev.amount -= t.amount
+    }
     b.byMonth.set(m, prev)
     buckets.set(key, b)
   }
@@ -778,15 +794,21 @@ export function computeRecurringTrends(
   const out: RecurringTrendItem[] = []
 
   for (const b of buckets.values()) {
-    const entries = [...b.byMonth.entries()].sort((a, b) =>
-      a[0].localeCompare(b[0])
+    const totalAmount = r2(
+      [...b.byMonth.values()].reduce((a, v) => a + v.amount, 0)
     )
+    if (totalAmount <= 0) continue
+
+    const entries = [...b.byMonth.entries()]
+      .map(([m, v]) => [m, { amount: r2(v.amount), count: v.count }] as const)
+      .filter(([, v]) => v.amount > 0)
+      .sort((a, b) => a[0].localeCompare(b[0]))
     const monthsSeen = entries.length
     if (monthsSeen < minMonths) continue
     if (
       months.length === 1 &&
       !b.taggedRecurring &&
-      !(b.subcategoryId && RECURRING_SUBCATEGORIES.has(b.subcategoryId))
+      !b.hasRecurringSubcategory
     ) {
       continue
     }
@@ -801,9 +823,7 @@ export function computeRecurringTrends(
     const cv = mean > 0 ? std / mean : 0
     const isStructuralRecurring =
       b.taggedRecurring ||
-      (b.subcategoryId
-        ? RECURRING_SUBCATEGORIES.has(b.subcategoryId)
-        : false) ||
+      b.hasRecurringSubcategory ||
       b.categoryId === "housing" ||
       b.categoryId === "subscriptions"
 
@@ -820,23 +840,25 @@ export function computeRecurringTrends(
     const driftAmount = prevAmount !== null ? r2(latestAmount - prevAmount) : 0
     const driftPct =
       prevAmount && prevAmount > 0 ? driftAmount / prevAmount : null
+    const subcategoryId =
+      b.subcategories.size === 1 ? [...b.subcategories][0] : undefined
 
     out.push({
       key: b.key,
       label: b.label,
       merchantId: b.merchantId,
       categoryId: b.categoryId,
-      subcategoryId: b.subcategoryId,
+      subcategoryId,
       monthsSeen,
       totalMonths: months.length,
-      totalAmount: r2(amounts.reduce((a, x) => a + x, 0)),
+      totalAmount,
       typicalAmount,
       latestAmount,
       latestMonth,
       prevAmount,
       driftAmount,
       driftPct,
-      seenInCurrentMonth: b.byMonth.has(curMonth),
+      seenInCurrentMonth: entries.some(([m]) => m === curMonth),
       isTaggedRecurring: b.taggedRecurring,
     })
   }

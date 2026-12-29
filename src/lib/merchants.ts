@@ -1,3 +1,4 @@
+import { isRefund, type Lookup } from "./taxonomy"
 import type { Merchant, Transaction } from "./types"
 
 const norm = (s: string) =>
@@ -34,15 +35,19 @@ export function suggestMerchants(merchants: Merchant[], text: string, limit = 8)
 
 export type MerchantStats = { count: number; total: number; lastDate?: string }
 
-export function merchantStats(txns: Transaction[]): Map<string, MerchantStats> {
+export function merchantStats(txns: Transaction[], lookup?: Lookup): Map<string, MerchantStats> {
   const stats = new Map<string, MerchantStats>()
   for (const t of txns) {
     if (!t.merchantId) continue
     const s = stats.get(t.merchantId) ?? { count: 0, total: 0 }
+    const refund = lookup ? isRefund(t, lookup) : t.refund === true
     s.count++
-    s.total += t.amount
+    s.total += refund ? -t.amount : t.amount
     if (!s.lastDate || t.date > s.lastDate) s.lastDate = t.date
     stats.set(t.merchantId, s)
+  }
+  for (const s of stats.values()) {
+    s.total = Math.round(s.total * 100) / 100
   }
   return stats
 }
@@ -60,7 +65,7 @@ export type PayeeSummary = {
 }
 
 /** Finds one-off `payee` names that recurred at least `minCount` times (candidates to promote to a tracked merchant). */
-export function repeatPayees(txns: Transaction[], minCount = 2): PayeeSummary[] {
+export function repeatPayees(txns: Transaction[], minCount = 2, lookup?: Lookup): PayeeSummary[] {
   const groups = new Map<
     string,
     {
@@ -82,11 +87,12 @@ export function repeatPayees(txns: Transaction[], minCount = 2): PayeeSummary[] 
       g = { names: new Map(), cats: new Map(), subs: new Map(), count: 0, total: 0, lastDate: t.date }
       groups.set(key, g)
     }
+    const refund = lookup ? isRefund(t, lookup) : t.refund === true
     g.names.set(raw, (g.names.get(raw) ?? 0) + 1)
     g.cats.set(t.categoryId, (g.cats.get(t.categoryId) ?? 0) + 1)
     if (t.subcategoryId) g.subs.set(`${t.categoryId}\0${t.subcategoryId}`, (g.subs.get(`${t.categoryId}\0${t.subcategoryId}`) ?? 0) + 1)
     g.count++
-    g.total += t.amount
+    g.total += refund ? -t.amount : t.amount
     if (t.date > g.lastDate) g.lastDate = t.date
   }
   const topKey = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
@@ -99,7 +105,7 @@ export function repeatPayees(txns: Transaction[], minCount = 2): PayeeSummary[] 
       key,
       name: topKey(g.names) ?? key,
       count: g.count,
-      total: g.total,
+      total: Math.round(g.total * 100) / 100,
       lastDate: g.lastDate,
       topCategoryId,
       topSubcategoryId: subPairs[0]?.[0].split("\0")[1],
