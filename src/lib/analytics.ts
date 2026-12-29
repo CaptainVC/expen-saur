@@ -367,6 +367,7 @@ export const NO_MERCHANT = "__none__"
 export const NO_LOCATION = "__none__"
 
 export type TransactionFilter = {
+  id?: string
   search?: string
   typeId?: string
   typeIds?: string[]
@@ -411,6 +412,7 @@ export function filterTransactions(txns: Transaction[], f: TransactionFilter, lo
   const dateSet = f.dates?.length ? new Set(f.dates) : null
 
   return txns.filter((t) => {
+    if (f.id && t.id !== f.id) return false
     if (monthSet && !monthSet.has(monthOf(t.date))) return false
     if (dateSet && !dateSet.has(t.date)) return false
     if (typeSet && !typeSet.has(t.typeId)) return false

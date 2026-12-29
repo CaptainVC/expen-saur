@@ -28,7 +28,7 @@ import { useAppData, useTransactions } from "@/hooks/use-data"
 import { usePersistedState } from "@/hooks/use-persisted"
 import { useNavigate } from "@/hooks/use-route"
 import { dailySpend, filterTransactions, monthlySeries, netGroupSum, NO_LOCATION, NO_MERCHANT, summarize, type Group, type ReimbursementFilter } from "@/lib/analytics"
-import { monthsBetween } from "@/lib/dates"
+import { monthOf, monthsBetween } from "@/lib/dates"
 import { formatCompact, formatDay, formatMoney, formatPercent, formatShortMonth } from "@/lib/format"
 import { categoryName, isCategorizedRefund, isRefund, isSpend, reimbursementKindOf, reimbursementSubcategoryName, sourceName, subcategoryName, txnTitle, type Lookup } from "@/lib/taxonomy"
 import { REIMBURSEMENT_KINDS, type Transaction } from "@/lib/types"
@@ -1200,7 +1200,10 @@ export function BreakdownView({ range }: { range: RangeState }) {
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() => drillToTxns({ category: t.categoryId, merchant: t.merchantId })}
+                      onClick={() => {
+                        const month = monthOf(t.date)
+                        navigate("transactions", "list", { from: month, to: month, txn: t.id })
+                      }}
                       className="flex items-center justify-between gap-2.5 py-2 text-left hover:bg-muted/40"
                     >
                       <MerchantAvatar merchantId={t.merchantId} name={txnTitle(t, lookup)} lookup={lookup} size="sm" />
