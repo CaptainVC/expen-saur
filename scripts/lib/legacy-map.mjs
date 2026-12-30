@@ -38,7 +38,7 @@ export const SUBCATEGORY_MAP = {
   RECHARGE_SUBSCRIPTIONS: ["subscriptions", "subscription-other"],
   SHOP_CLOTHES: ["shopping", "clothes"],
   SHOP_ELECTRONICS: ["shopping", "electronics"],
-  SHOP_TOILETRIES: ["housing", "toiletries"],
+  SHOP_TOILETRIES: ["personal-care", "toiletries"],
   SHOP_HOME_APPLIANCES: ["shopping", "home-kitchen"],
   SHOP_BOTTLES: ["shopping", "home-kitchen"],
   SHOP_GROCERIES: ["food", "food-other"],
@@ -51,7 +51,7 @@ export const SUBCATEGORY_MAP = {
   HEALTH_INSURANCE: ["health", "health-insurance"],
   SPORTS_GYM: ["fitness", "gym"],
   SPORTS_EQUIPMENT: ["fitness", "sports-gear"],
-  PERSONAL_HAIRCUT: ["shopping", "personal-care"],
+  PERSONAL_HAIRCUT: ["personal-care", "haircut-salon"],
 }
 
 /** Legacy category code → fallback when the subcategory is unknown. */
@@ -66,7 +66,7 @@ export const CATEGORY_MAP = {
   SHOPPING: ["shopping"],
   HEALTHCARE: ["health"],
   SPORTS: ["fitness", "sports"],
-  PERSONAL_CARE: ["shopping", "personal-care"],
+  PERSONAL_CARE: ["personal-care"],
 }
 
 /**

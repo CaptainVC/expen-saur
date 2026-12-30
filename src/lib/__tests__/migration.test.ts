@@ -17,6 +17,9 @@ describe("hisab-kitab migration", () => {
       ["Any", { category: "SPORTS", subcategory: "SPORTS_BADMINTON" }],
       ["Any", { category: "SPORTS", subcategory: "SPORTS_GYM" }],
       ["Any", { category: "SPORTS", subcategory: "SPORTS_EQUIPMENT" }],
+      ["Any", { category: "SHOPPING", subcategory: "SHOP_TOILETRIES" }],
+      ["Any", { category: "PERSONAL_CARE", subcategory: "PERSONAL_HAIRCUT" }],
+      ["Any", { category: "PERSONAL_CARE", subcategory: "PERSONAL_OTHER" }],
     ] as const
     for (const [name, def] of samples) {
       const [cat, sub] = mapLegacy(name, def) as [string, string?]
@@ -26,6 +29,9 @@ describe("hisab-kitab migration", () => {
     expect(mapLegacy("Any", { category: "SPORTS", subcategory: "SPORTS_GYM" })).toEqual(["fitness", "gym"])
     expect(mapLegacy("Any", { category: "SPORTS", subcategory: "SPORTS_EQUIPMENT" })).toEqual(["fitness", "sports-gear"])
     expect(mapLegacy("Any", { category: "SPORTS", subcategory: "SPORTS_BADMINTON" })).toEqual(["fitness", "sports"])
+    expect(mapLegacy("Any", { category: "SHOPPING", subcategory: "SHOP_TOILETRIES" })).toEqual(["personal-care", "toiletries"])
+    expect(mapLegacy("Any", { category: "PERSONAL_CARE", subcategory: "PERSONAL_HAIRCUT" })).toEqual(["personal-care", "haircut-salon"])
+    expect(mapLegacy("Any", { category: "PERSONAL_CARE", subcategory: "PERSONAL_OTHER" })).toEqual(["personal-care"])
   })
 
   it("lets private rules override the built-in mapping", () => {

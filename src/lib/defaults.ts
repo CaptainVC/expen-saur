@@ -74,7 +74,6 @@ const subcategories: Subcategory[] = [
     ["rent", "Rent"],
     ["water", "Water"],
     ["laundry", "Laundry"],
-    ["toiletries", "Toiletries"],
     ["utilities", "Utilities & Maintenance"],
   ]),
   ...subs("food", [
@@ -157,6 +156,7 @@ const subcategories: Subcategory[] = [
   ]),
   ...subs("personal-care", [
     ["haircut-salon", "Haircut & Salon"],
+    ["toiletries", "Toiletries"],
     ["skincare-grooming", "Skincare & Grooming"],
     ["personal-care-other", "Others"],
   ]),
