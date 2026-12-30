@@ -295,6 +295,8 @@ describe("defaultConfig", () => {
     expect(cfg.subcategories.some((s) => s.id === "gym" && s.categoryId === "fitness")).toBe(true)
     expect(cfg.subcategories.some((s) => s.id === "sports" && s.categoryId === "fitness")).toBe(true)
     expect(cfg.subcategories.some((s) => s.id === "sports-gear" && s.categoryId === "fitness" && s.name === "Sports Equipment")).toBe(true)
+    expect(cfg.subcategories.some((s) => s.id === "toiletries" && s.categoryId === "personal-care" && s.name === "Toiletries")).toBe(true)
+    expect(cfg.subcategories.some((s) => s.id === "toiletries" && s.categoryId === "housing")).toBe(false)
     expect(cfg.subcategories.some((s) => s.id === "travel-luggage" && s.categoryId === "shopping")).toBe(true)
     expect(cfg.subcategories.some((s) => s.id === "street-food-chai" && s.categoryId === "food")).toBe(true)
   })
