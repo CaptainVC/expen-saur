@@ -322,9 +322,10 @@ export function BreakdownView({ range }: { range: RangeState }) {
         : filters.scope === "non-reimbursable"
           ? "non-reimbursable"
           : null
-    return (config.reimbursementSubcategories ?? [])
+    const subs = (config.reimbursementSubcategories ?? [])
       .filter((rs) => (!kindFilter || rs.kind === kindFilter) && (!rs.archived || filters.reimbursementSubcategoryIds.includes(rs.id)))
       .map((rs) => ({ id: rs.id, label: rs.name, hint: rs.kind === "reimbursable" ? "Reimb." : "Non-reimb." }))
+    return subs.length || filters.reimbursementSubcategoryIds.includes(NO_LOCATION) ? [{ id: NO_LOCATION, label: "No subcategory", italic: true }, ...subs] : []
   }, [config.reimbursementSubcategories, filters.scope, filters.reimbursementSubcategoryIds])
 
   const byCategory = React.useMemo(() => netGroupSum(filtered, (t) => t.categoryId, lookup), [filtered, lookup])
@@ -533,7 +534,7 @@ export function BreakdownView({ range }: { range: RangeState }) {
     reimbursement: filters.scope !== "all" ? filters.scope : undefined,
     reimbursementSub: filters.reimbursementSubcategoryIds.length === 1 ? filters.reimbursementSubcategoryIds[0] : undefined,
     category: filters.categoryIds.length === 1 ? filters.categoryIds[0] : undefined,
-    subcategory: filters.subcategoryIds.length === 1 && filters.subcategoryIds[0] !== NO_LOCATION ? filters.subcategoryIds[0] : undefined,
+    subcategory: filters.subcategoryIds.length === 1 ? filters.subcategoryIds[0] : undefined,
     merchants: filters.merchantIds.length ? filters.merchantIds.join(",") : undefined,
     location: filters.locationIds.length === 1 ? filters.locationIds[0] : undefined,
     source: filters.sourceIds.length === 1 ? filters.sourceIds[0] : undefined,
@@ -555,7 +556,11 @@ export function BreakdownView({ range }: { range: RangeState }) {
   for (const id of filters.personIds) chips.push({ id: `p:${id}`, label: lookup.people.get(id) ?? id, remove: () => setFilter("personIds", filters.personIds.filter((x) => x !== id)) })
   for (const id of filters.tags) chips.push({ id: `tg:${id}`, label: `#${lookup.tags.get(id) ?? id}`, remove: () => setFilter("tags", filters.tags.filter((x) => x !== id)) })
   for (const id of filters.reimbursementSubcategoryIds)
-    chips.push({ id: `rs:${id}`, label: reimbursementSubcategoryName(id, lookup), remove: () => setFilter("reimbursementSubcategoryIds", filters.reimbursementSubcategoryIds.filter((x) => x !== id)) })
+    chips.push({
+      id: `rs:${id}`,
+      label: id === NO_LOCATION ? "No subcategory" : reimbursementSubcategoryName(id, lookup),
+      remove: () => setFilter("reimbursementSubcategoryIds", filters.reimbursementSubcategoryIds.filter((x) => x !== id)),
+    })
   if (filters.minAmount.trim()) chips.push({ id: "min", label: `≥ ₹${filters.minAmount}`, remove: () => setFilter("minAmount", "") })
   if (filters.maxAmount.trim()) chips.push({ id: "max", label: `≤ ₹${filters.maxAmount}`, remove: () => setFilter("maxAmount", "") })
 
@@ -1168,7 +1173,7 @@ export function BreakdownView({ range }: { range: RangeState }) {
                             <button
                               key={sc.key}
                               type="button"
-                              onClick={() => drillToTxns({ category: cat.key, subcategory: sc.key || undefined })}
+                              onClick={() => drillToTxns({ category: cat.key, subcategory: sc.key || NO_LOCATION })}
                               className="flex items-baseline justify-between gap-2 rounded px-1.5 py-0.5 text-left text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                             >
                               <span className="truncate">
@@ -1240,19 +1245,39 @@ export function BreakdownView({ range }: { range: RangeState }) {
                           <Money value={total} />
                         </button>
                         <div className="mt-1 flex flex-col gap-0.5 pl-3">
-                          {subs.map((sc) => (
-                            <button
-                              key={sc.key}
-                              type="button"
-                              onClick={() => sc.key && setFilter("reimbursementSubcategoryIds", toggleIn(filters.reimbursementSubcategoryIds, sc.key))}
-                              className="flex items-baseline justify-between gap-2 text-left text-xs text-muted-foreground hover:text-foreground"
-                            >
-                              <span className="truncate">
-                                {sc.key ? reimbursementSubcategoryName(sc.key, lookup) : "No subcategory"} ×{sc.count}
-                              </span>
-                              <Money value={sc.amount} />
-                            </button>
-                          ))}
+                          {subs.map((sc) => {
+                            const subKey = sc.key || NO_LOCATION
+                            const active = filters.reimbursementSubcategoryIds.includes(subKey)
+                            return (
+                              <button
+                                key={subKey}
+                                type="button"
+                                onClick={() => {
+                                  const nextIds = toggleIn(filters.reimbursementSubcategoryIds, subKey)
+                                  const added = nextIds.includes(subKey)
+                                  const scopeMatchesKind =
+                                    kind.value === "reimbursable"
+                                      ? filters.scope === "reimbursable" || filters.scope === "pending" || filters.scope === "reimbursed"
+                                      : filters.scope === "non-reimbursable"
+                                  setFilters((p) => ({
+                                    ...DEFAULT_FILTERS,
+                                    ...p,
+                                    reimbursementSubcategoryIds: nextIds,
+                                    scope: !sc.key && added && !scopeMatchesKind ? kind.value : p.scope,
+                                  }))
+                                }}
+                                className={cn(
+                                  "flex items-baseline justify-between gap-2 text-left text-xs text-muted-foreground hover:text-foreground",
+                                  active && "font-medium text-foreground"
+                                )}
+                              >
+                                <span className="truncate">
+                                  {sc.key ? reimbursementSubcategoryName(sc.key, lookup) : "No subcategory"} ×{sc.count}
+                                </span>
+                                <Money value={sc.amount} />
+                              </button>
+                            )
+                          })}
                         </div>
                       </div>
                     ))}

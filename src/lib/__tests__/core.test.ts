@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { filterFromParams, listParamsFromState } from "../../components/tabs/transactions"
-import { accountBalances, clearReview, collectReviewBuckets, filterTransactions, monthlySeries, netGroupSum, NO_MERCHANT, summarize } from "../analytics"
+import { accountBalances, clearReview, collectReviewBuckets, filterTransactions, monthlySeries, netGroupSum, NO_LOCATION, NO_MERCHANT, summarize } from "../analytics"
 import { budgetStatuses, budgetTotals } from "../budgets"
 import { defaultConfig } from "../defaults"
 import { findMerchant, merchantStats, repeatPayees, suggestMerchants } from "../merchants"
@@ -52,6 +52,19 @@ describe("summarize", () => {
     expect(filterTransactions(txns, { reimbursement: "reimbursed" }, lookup)).toHaveLength(1)
     expect(filterTransactions(txns, { reimbursement: "non-reimbursable", reimbursementSubcategoryId: "family-support" }, lookup)).toHaveLength(1)
     expect(filterTransactions(txns, { search: "friends / split" }, lookup)).toHaveLength(1)
+  })
+
+  it("filters for-others transactions with no reimbursement subcategory without matching personal spends", () => {
+    const personal = txn({ amount: 400, categoryId: "food" })
+    const nonReimbNoSub = txn({ amount: 1116, categoryId: "shopping", reimbursementKind: "non-reimbursable" })
+    const nonReimbFamily = txn({ amount: 900, categoryId: "shopping", reimbursementKind: "non-reimbursable", reimbursementSubcategoryId: "family-support" })
+    const reimbNoSub = txn({ amount: 500, categoryId: "travel", reimbursementKind: "reimbursable" })
+    const txns = [personal, nonReimbNoSub, nonReimbFamily, reimbNoSub]
+
+    expect(filterTransactions(txns, { reimbursementSubcategoryIds: [NO_LOCATION] }, lookup).map((t) => t.id)).toEqual([nonReimbNoSub.id, reimbNoSub.id])
+    expect(filterTransactions(txns, { reimbursement: "non-reimbursable", reimbursementSubcategoryIds: [NO_LOCATION] }, lookup).map((t) => t.id)).toEqual([nonReimbNoSub.id])
+    expect(filterTransactions(txns, { reimbursement: "non-reimbursable", reimbursementSubcategoryId: NO_LOCATION }, lookup).map((t) => t.id)).toEqual([nonReimbNoSub.id])
+    expect(filterTransactions(txns, { reimbursement: "non-reimbursable", reimbursementSubcategoryIds: [NO_LOCATION, "family-support"] }, lookup).map((t) => t.id)).toEqual([nonReimbNoSub.id, nonReimbFamily.id])
   })
 
   it("filters by multiple merchants and transactions with no merchant", () => {
