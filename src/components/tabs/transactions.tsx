@@ -530,7 +530,11 @@ function FilterBar({ filter, onChange, lookup, focusedTxn }: { filter: Transacti
           ))}
           {filter.locationId && <Badge variant="secondary">{filter.locationId === NO_LOCATION ? "No place" : (lookup.locations.get(filter.locationId) ?? filter.locationId)}</Badge>}
           {filter.reimbursement && <Badge variant="secondary">{REIMBURSEMENT_FILTER_LABELS[filter.reimbursement]}</Badge>}
-          {filter.reimbursementSubcategoryId && <Badge variant="secondary">{reimbursementSubcategoryName(filter.reimbursementSubcategoryId, lookup)}</Badge>}
+          {filter.reimbursementSubcategoryId && (
+            <Badge variant="secondary">
+              {filter.reimbursementSubcategoryId === NO_LOCATION ? "No subcategory" : reimbursementSubcategoryName(filter.reimbursementSubcategoryId, lookup)}
+            </Badge>
+          )}
           {filter.personId && <Badge variant="secondary">{lookup.people.get(filter.personId) ?? filter.personId}</Badge>}
           {selectedTags.map((id) => (
             <Badge key={id} variant="secondary" className="gap-1">

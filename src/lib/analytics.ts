@@ -417,7 +417,7 @@ export function filterTransactions(txns: Transaction[], f: TransactionFilter, lo
     if (dateSet && !dateSet.has(t.date)) return false
     if (typeSet && !typeSet.has(t.typeId)) return false
     if (catSet && !catSet.has(t.categoryId)) return false
-    if (subSet && !subSet.has(t.subcategoryId ?? NO_LOCATION)) return false
+    if (subSet && !subSet.has(t.subcategoryId || NO_LOCATION)) return false
     if (srcSet && !srcSet.has(t.sourceId) && (!t.toSourceId || !srcSet.has(t.toSourceId))) return false
     if (merchantSet) {
       const key = t.merchantId ?? NO_MERCHANT
@@ -431,7 +431,11 @@ export function filterTransactions(txns: Transaction[], f: TransactionFilter, lo
     if (tagSet && !t.tags?.some((tg) => tagSet.has(tg))) return false
     if (locSet && !locSet.has(t.locationId ?? NO_LOCATION)) return false
     if (personSet && !personSet.has(t.personId ?? "")) return false
-    if (reimbSubSet && !reimbSubSet.has(t.reimbursementSubcategoryId ?? "")) return false
+    if (reimbSubSet) {
+      const key = t.reimbursementSubcategoryId || NO_LOCATION
+      if (key === NO_LOCATION && !isForOthers(t, lookup)) return false
+      if (!reimbSubSet.has(key)) return false
+    }
     if (f.needsReview !== undefined && !!t.needsReview !== f.needsReview) return false
     if (f.minAmount !== undefined && t.amount < f.minAmount) return false
     if (f.maxAmount !== undefined && t.amount > f.maxAmount) return false
