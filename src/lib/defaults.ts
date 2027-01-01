@@ -118,6 +118,7 @@ const subcategories: Subcategory[] = [
   ...subs("entertainment", [
     ["cinema", "Cinema"],
     ["party", "Party"],
+    ["outing", "Outing"],
     ["video-games", "Video Games"],
   ]),
   ...subs("travel", [
